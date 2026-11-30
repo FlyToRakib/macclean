@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .executable(name: "MacClean", targets: ["MacClean"]),
         .executable(name: "macclean-report", targets: ["macclean-report"]),
+        .library(name: "MacCleanCore", targets: ["MacCleanCore"]),
     ],
     targets: [
         // All file-system logic and safety rules. No UI, no network.
