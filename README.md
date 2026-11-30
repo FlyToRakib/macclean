@@ -1,2 +1,147 @@
-# macclean
-Storage optimization and save disk space for Mac
+# MacClean
+
+Storage optimization: save disk space on your Mac, safely.
+
+A small native macOS app (SwiftUI, macOS 14+) that shows what is filling your disk and cleans
+**only caches that rebuild themselves**. Everything else it finds is listed for you to review in
+Finder; it never deletes those.
+
+It is a port of the `mac-clean` shell script, with the same allowlist, path guard, protected
+folders and running-app checks, plus a Trash-first cleanup you can undo.
+
+## Build and test
+
+Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
+
+```bash
+swift test                    # 36 tests: path guard, allowlist, cleaner, sizes, history
+scripts/build-app.sh          # builds build/MacClean.app, ad-hoc signed, Hardened Runtime
+open build/MacClean.app
+.build/debug/macclean-report  # read-only text report, same layout as `mac-clean`
+swift scripts/make-icon.swift # regenerates Resources/AppIcon.icns
+```
+
+`UNIVERSAL=1 scripts/build-app.sh` builds for both Apple silicon and Intel.
+
+Layout:
+
+| Path | What |
+| --- | --- |
+| `Sources/MacCleanCore` | All file-system logic and safety rules. No UI, no network. |
+| `Sources/MacClean` | The SwiftUI app. |
+| `Sources/macclean-report` | Read-only CLI report for comparing scans with the script. |
+| `Tests/MacCleanCoreTests` | Tests. They create a fake home folder in the system temp folder and only delete inside it. |
+
+## Safety model
+
+1. **Fixed allowlist only.** `Allowlist.items` in `MacCleanCore/Allowlist.swift` is the complete
+   list of things the app can clean. Paths are hard-coded relative to your home folder; there is
+   no way to type a path in v1. The cleaner also refuses any item that isn't literally on this list.
+
+   | Item | Path | How |
+   | --- | --- | --- |
+   | App caches | `~/Library/Caches` | contents (folder kept; this app's own cache kept) |
+   | Adobe media cache, index | `~/Library/Application Support/Adobe/Common/Media Cache Files`, `.../Media Cache` | contents |
+   | Claude VM images | `~/Library/Application Support/Claude/vm_bundles` (and `Claude-3p`) | folder. Nothing else of Claude's is touched. |
+   | npm, pnpm, Yarn | `~/.npm/_cacache`, `~/Library/pnpm/store`, `~/.yarn/berry/cache` | folder |
+   | Gradle | `~/.gradle/caches`, `~/.gradle/wrapper/dists` | folder. Never all of `~/.gradle`: it can hold `gradle.properties` with signing settings. |
+   | Maven | `~/.m2/repository` | folder |
+   | Cargo | `~/.cargo/registry/cache`, `~/.cargo/registry/src` | folder |
+   | Xcode DerivedData | `~/Library/Developer/Xcode/DerivedData` | folder |
+   | Simulator caches | `~/Library/Developer/CoreSimulator/Caches` | folder |
+   | Old logs | `~/Library/Logs` | only regular files not modified for 30+ days |
+
+2. **Path guard** (`PathGuard.swift`), run again right before every single move or delete, not
+   just at scan time. It refuses:
+   - relative paths, and any path containing `..` or `.` parts;
+   - anything outside the home folder, and the home folder itself (the home folder is resolved
+     with `realpath` first);
+   - symlinks anywhere along the path (each component is `lstat`ed), and any path whose resolved
+     form differs from the one given. Symlinks found inside a cache are left alone, never followed;
+   - anything that equals, sits inside, or **contains** a protected folder: Documents, Desktop,
+     Pictures, Movies, Music, Downloads, iCloud Drive, `~/Library/CloudStorage`,
+     `~/Library/Keychains`, `~/.ssh`, `~/.cache/node/corepack`, plus folders you add in
+     Settings → Protected folders. Comparisons are case-insensitive, like APFS.
+3. **In-use check.** An item is skipped while its owning app runs. The app checks
+   `NSWorkspace.runningApplications` plus the command lines of your own processes (like
+   `pgrep -f`), re-checked live while the window is open and again right before cleaning.
+   Adobe's Creative Cloud background services always run, so only Adobe editing apps (Premiere,
+   Photoshop, After Effects, Illustrator, Media Encoder, Audition, InDesign, Lightroom,
+   Character Animator) count.
+4. **Trash first.** Items are moved to the Trash with `FileManager.trashItem`. History can put them
+   back ("Put Back…") as long as they're still in the Trash; it never overwrites a folder an app
+   has already rebuilt. Note: space is only freed once you empty the Trash, and the app says so.
+   Permanent deletion is an opt-in setting that needs its own confirmation, and each permanent
+   cleanup needs a second "I understand" checkbox.
+5. **No admin rights.** No `sudo`, no authorization prompts, no privileged helper. Files macOS
+   won't let a normal user remove are left in place and counted as "left in place".
+6. **Deletion log.** Every run (items, every path moved or deleted, where it went in the Trash,
+   skips and failures) is written to `~/Library/Application Support/MacClean/history.json` and
+   shown in History.
+7. **Full Disk Access** is optional. The app detects when it's missing (it tries to list folders
+   macOS protects, such as `~/Library/Safari` and `~/.Trash`), explains what that means (some
+   sizes are shown as "or more", the Trash size is hidden), and deep-links to System Settings.
+8. **No telemetry, no network.** The app makes no network calls. The only external program it
+   runs is `/usr/bin/tmutil listlocalsnapshots /` (read-only) to count local snapshots.
+
+"Review yourself" items are never deleted: big folders (Downloads, Trash, device backups, Xcode
+archives and device support, Docker data), the five biggest `~/Library/Application Support`
+folders, files over 1 GB outside `~/Library`, and `node_modules` folders untouched for 90+ days.
+Each has only a "Reveal in Finder" button.
+
+Sizes in the app use Finder's decimal units (1 GB = 1,000,000,000 bytes). `macclean-report` uses
+the shell script's binary units so the two can be compared line by line.
+
+## Why there is no App Sandbox
+
+The Mac App Store requires the App Sandbox, and the sandbox only lets an app see its own
+container. MacClean's whole job is to measure and clear *other* apps' caches (`~/Library/Caches`,
+`~/.npm`, `~/.gradle`...), which the sandbox blocks. So MacClean can't be sandboxed and can't be
+sold on the Mac App Store; it has to be distributed directly. It still runs with the Hardened
+Runtime and no entitlements (`Resources/MacClean.entitlements` is empty).
+
+## Distributing to other people
+
+macOS Gatekeeper blocks downloaded apps unless they're signed with a **Developer ID** certificate
+and **notarized** by Apple.
+
+### With a paid Apple Developer account (99 USD/year), recommended
+
+1. In Xcode (Settings → Accounts → Manage Certificates) or on developer.apple.com, create a
+   **Developer ID Application** certificate and install it in your login keychain.
+   `security find-identity -v -p codesigning` shows its exact name.
+2. Build and sign with the Hardened Runtime and a secure timestamp:
+   ```bash
+   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" UNIVERSAL=1 scripts/build-app.sh
+   ```
+3. Store notary credentials once (use an app-specific password from appleid.apple.com):
+   ```bash
+   xcrun notarytool store-credentials macclean --apple-id you@example.com --team-id TEAMID
+   ```
+4. Notarize, staple, and zip:
+   ```bash
+   scripts/notarize.sh
+   ```
+   This submits the app, waits for Apple, staples the ticket so it opens offline, checks it with
+   `spctl`, and leaves `build/MacClean-<version>.zip` to share. A DMG works the same way (sign
+   and notarize the DMG too).
+
+`notarytool` and `stapler` ship with the Command Line Tools; Xcode isn't needed. Change the
+bundle identifier (`app.macclean.MacClean` in `Resources/Info.plist` and `AppInfo` in
+`Allowlist.swift`) to one you own before shipping.
+
+### Without a paid account
+
+- **Your own Mac:** `scripts/build-app.sh` signs ad-hoc. It runs fine on the Mac that built it.
+- **Friends, technically comfortable:** send the zip; they right-click → Open (macOS 14), or on
+  macOS 15 open it once, then allow it in System Settings → Privacy & Security → "Open Anyway".
+  This trains people to bypass Gatekeeper, so it isn't suitable for a wide audience.
+- **Build from source:** others can clone the repo and run `scripts/build-app.sh` themselves.
+
+Full Disk Access is tied to the app's code signature. With ad-hoc signing every rebuild is a
+"new" app, so you'll need to turn Full Disk Access on again after rebuilding. A Developer ID
+signature keeps it stable across updates.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

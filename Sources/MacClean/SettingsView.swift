@@ -1,0 +1,71 @@
+import MacCleanCore
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var confirmPermanent = false
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                Toggle(isOn: Binding(
+                    get: { model.permanentDelete },
+                    set: { on in
+                        if on { confirmPermanent = true } else { model.permanentDelete = false }
+                    })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Delete permanently instead of moving to the Trash")
+                        Text("Frees space right away, but cleanups can't be undone. Off by default.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } header: { Text("Cleaning") }
+
+            Section {
+                ForEach(model.defaultProtected, id: \.self) { p in
+                    Label(Format.tilde(p), systemImage: "lock.fill").foregroundStyle(.secondary)
+                }
+                ForEach(model.userProtected, id: \.self) { p in
+                    HStack {
+                        Label(Format.tilde(p), systemImage: "lock")
+                        Spacer()
+                        Button { model.userProtected.removeAll { $0 == p } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                            .help("Stop protecting this folder")
+                    }
+                }
+                Button("Protect a Folder…") { model.addProtectedFolder() }
+            } header: {
+                Text("Protected folders")
+            } footer: {
+                Text("MacClean never touches these folders, anything inside them, or any folder that contains one. Add your projects folder here.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    switch model.fullDiskAccess {
+                    case .granted: Label("Granted", systemImage: "checkmark.shield.fill").foregroundStyle(.green)
+                    case .missing: Label("Not granted", systemImage: "exclamationmark.shield").foregroundStyle(.orange)
+                    case .unknown: Label("Unknown", systemImage: "questionmark.circle").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Open System Settings") { model.openFullDiskAccessSettings() }
+                }
+            } header: { Text("Full Disk Access") } footer: {
+                Text("Used only to measure folders macOS hides by default. MacClean makes no network connections and collects no data.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520, height: 600)
+        .alert("Delete permanently?", isPresented: $confirmPermanent) {
+            Button("Cancel", role: .cancel) {}
+            Button("Turn On", role: .destructive) { model.permanentDelete = true }
+        } message: {
+            Text("Cleaned items will be deleted right away instead of going to the Trash. You won't be able to put them back. You'll still confirm each cleanup.")
+        }
+        .onAppear { model.refreshAccess() }
+    }
+}
