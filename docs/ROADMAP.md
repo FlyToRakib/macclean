@@ -1,0 +1,244 @@
+# MacClean roadmap
+
+Goal: grow MacClean from a safe cache cleaner into a full storage app (disk map, app
+uninstaller, large/duplicate files, Apple data guides, login items, menu bar), **without
+weakening the safety model in the README**.
+
+Each phase ships on its own: core logic in `MacCleanCore` with tests on the fake home folder,
+then the UI, then a README update.
+
+## Safety rules for every phase
+
+These come on top of the existing rules (allowlist, path guard, in-use check, Trash first,
+no admin, deletion log).
+
+1. **Two deletion paths, never mixed.**
+   - *Automatic*: `Cleaner` + `Allowlist`, exactly as today. It's the only path that can
+     pre-select things.
+   - *User-picked*: a new `TrashAction` for things the person picks one by one (apps, large
+     files, duplicates, leftovers). Trash only, nothing pre-selected unless the match is exact,
+     and a confirmation sheet listing every path and size.
+2. **Finding is read-only.** Scans, maps and inventories never change anything.
+3. **No admin rights, ever.** If macOS needs a password to remove something, MacClean skips it
+   and says why (for example "use the app's own uninstaller").
+4. **Never touch** `/System`, `/usr`, `/bin`, `/sbin`, `/private`, `/Library` (system-wide),
+   Apple-signed apps, MacClean itself, or anything outside the allowed roots (see Phase 0).
+5. **Checked again right before acting**, not just at scan time: path guard, still exists, same
+   inode and size as scanned, not running.
+6. **Everything is logged** in History and can be put back while it's still in the Trash.
+7. **Honest numbers.** Totals say "about" when APFS clones or unreadable folders make the exact
+   figure unknowable. "Space freed" counts only after the Trash is emptied.
+
+---
+
+## Phase 0: Foundation
+
+Prepares the code for many features. No visible change apart from navigation.
+
+- Commit or set aside the current uncommitted edits.
+- **Navigation:** replace the two-tab picker in `ContentView` with a `NavigationSplitView`
+  sidebar: Overview, Clean Up, Storage Map, Applications, Large & Old Files, Duplicates,
+  Apple Data, Login Items, History. Empty sections stay hidden until their phase ships.
+- **`PathGuard` scopes:** today it only allows paths inside home. Add explicit, fixed *allowed
+  roots* (home, `/Applications`, `~/Applications`) chosen by each caller, so the uninstaller can
+  reach `/Applications` while the cache cleaner stays home-only. The roots are injectable, so
+  tests can use a fake `/Applications`.
+- **`TrashAction`** (core): takes user-picked `Target { path, expectedInode, expectedSize,
+  reason }`. It re-runs the guard and checks inode and size, then trashes the target and
+  returns a `CleanRun`.
+- **History format:** add an optional `source` (`allowlist`, `app`, `largeFile`, `duplicate`,
+  `leftover`, `loginItem`) to `CleanRun.Item`, decoding old files without it. `restore()`
+  already works for any trashed entry.
+- **Scanning infrastructure:** a shared, cancellable scan engine with progress and a cache of
+  the last results (`~/Library/Caches/com.flytorakib.macclean/`, which is already excluded
+  from cleaning). Later phases reuse it instead of walking the disk again.
+
+Tests: guard scopes (allowed and refused roots), `TrashAction` refuses changed or replaced
+files, old history files still decode.
+
+## Phase 1: Storage map (read-only)
+
+- **Free space that matches System Settings:** extend `DiskSpace` with
+  `volumeAvailableCapacityForImportantUsageKey` (includes purgeable space) next to the
+  current `statfs` value. Show "Available" plus "of which macOS can free by itself: X".
+- **Tree builder** (`StorageTree`): one `fts` walk of the home folder (and `/Applications`)
+  using the existing `FileWalk`, building nodes with allocated sizes. Hard links are counted
+  once (already done). Memory is capped by keeping the top N children per folder and folding
+  the rest into "Other". Cancellable, with progress.
+- **Fast path for big files:** a Spotlight `NSMetadataQuery` on `kMDItemFSSize` gives instant
+  results while the full walk runs. Spotlight skips some folders, so the walk stays the source
+  of truth.
+- **Categories:** Apps, Documents, Developer, Photos, Messages, Mail, Music & TV, iCloud,
+  Caches, Trash, Other. Each is just a fixed set of path rules over the tree.
+- **UI:** a sunburst or treemap drawn with SwiftUI `Canvas`, a breadcrumb for drilling down, a
+  sortable list beside it, and Reveal in Finder. A button opens System Settings → Storage
+  (`x-apple.systempreferences:com.apple.settings.Storage`) for System Data, which has no public
+  API.
+- **Full Disk Access:** unreadable folders are marked "or more", reusing the existing
+  `complete` flag.
+
+Tests: tree sizes on a fixture, top-N folding, category rules, cancellation.
+
+## Phase 2: Applications and uninstaller
+
+**Inventory** (`AppInventory`, read-only):
+- The `.app` bundles in `/Applications`, `~/Applications` and their subfolders (for example
+  `Utilities`).
+- For each app:
+  - **Details:** name, bundle ID, version and size.
+  - **Mac App Store or not:** an App Store app has a `Contents/_MASReceipt` folder.
+  - **Who signed it:** the Team ID, and whether Apple signed it (`SecStaticCode`).
+  - **Last used:** Spotlight's `kMDItemLastUsedDate`.
+- **Footprint per app:**
+  - *Exact matches by bundle ID*, which are safe to pre-select: `~/Library/Containers/<id>`,
+    `Caches/<id>`, `Preferences/<id>.plist`, `Saved Application State/<id>.savedState`,
+    `HTTPStorages/<id>`, `WebKit/<id>`, `Application Support/<id>`, `LaunchAgents/<id>*.plist`.
+  - *Matches by name*, which are left unchecked: `Application Support/<Name>`,
+    `Logs/<Name>`.
+  - *Group Containers* (`<TeamID>.*`): included only when no other installed app from the same
+    team remains, and even then left unchecked.
+
+**Uninstall rules:**
+- Trash only, through `TrashAction` with the `/Applications` scope.
+- Refused, with the reason shown:
+  - the app is running;
+  - Apple signed it, or it's in `/System`;
+  - it's MacClean itself;
+  - the bundle is root-owned or not writable (that would need an admin password);
+  - it has a privileged helper, a system extension or a LaunchDaemon (found under
+    `/Library/PrivilegedHelperTools` or `/Library/LaunchDaemons`). Message: "Use <app>'s own
+    uninstaller".
+- If the app has a user LaunchAgent, unload it first (`launchctl bootout gui/<uid>`), then
+  move it to the Trash.
+- Logged as one History run, and Put Back restores the app and its data together.
+
+**Leftovers from uninstalled apps:** folders in Containers, Caches, Preferences and
+Application Support whose bundle ID matches no installed app. Anything `com.apple.*` is
+skipped. They're review-first: Trash is allowed, but nothing is pre-selected.
+
+Note: reading other apps' Containers triggers macOS 14's "access data from other apps" prompt
+unless Full Disk Access is on. Onboarding explains this (Phase 6).
+
+Tests: inventory and footprint matching on a fake home and a fake `/Applications`, every
+refusal rule, Group Container sharing, restore of an app.
+
+## Phase 3: Large and old files, unused apps, duplicates
+
+**Large and old files:**
+- Builds on the existing walk in `Scanner.scanReview`.
+- Filters for size, last opened (Spotlight), kind (video, disk image, archive, installer) and
+  folder.
+- Includes Downloads and old `.dmg`/`.pkg` installers, plus `Install macOS*.app` (about 13 GB).
+- Action: Trash the files you tick, with a confirmation.
+
+**Unused apps:** Phase 2's inventory, sorted by "not opened in 90+ days" and size.
+
+**Duplicates** (`DuplicateFinder`):
+1. Group files by size; files under 1 MB are skipped by default.
+2. Hash the first and last 64 KB of each candidate.
+3. Compute a full SHA-256 (`CryptoKit`, streamed), so no file is fully loaded into memory.
+4. Skip the inside of bundles and packages: `.app`, `.photoslibrary`, `.git`, `node_modules`,
+   `.xcodeproj`, `Library`.
+5. Detect APFS clones with `getattrlist` (`ATTR_CMNEXT_CLONEID`, `ATTR_CMNEXT_PRIVATESIZE`), so
+   clones are never shown as savings, since deleting one frees nothing.
+6. **Keep-one rule:** you can never tick every copy in a group. The default pick to keep is the
+   oldest copy, or the copy in a folder you choose.
+
+Tests: hashing stages, clone handling, keep-one rule, files changed between scan and delete.
+
+## Phase 4: Apple data guides (no deleting)
+
+Cards with a size and a button that opens the right Apple screen or app:
+
+| Data | Where it lives | The Apple way to reduce it |
+| --- | --- | --- |
+| Photos | `~/Pictures/*.photoslibrary` | Photos → Settings → iCloud → Optimize Mac Storage |
+| Messages | `~/Library/Messages` (needs Full Disk Access) | Messages → Settings → Keep messages: 30 days, or remove attachments in System Settings → Storage |
+| Mail | `~/Library/Mail`, Mail Downloads | Remove attachments in Mail; Mail Downloads is regenerated |
+| Music, TV, Podcasts | `~/Music`, the TV library | Remove downloads inside each app |
+| iCloud Drive | `~/Library/Mobile Documents` | System Settings → Apple Account → iCloud → Optimize Mac Storage |
+| iPhone and iPad backups | `MobileSync/Backup` (already shown) | Finder → device → Manage Backups |
+| Xcode simulators and runtimes | `CoreSimulator/Devices`, runtimes | Offer `xcrun simctl delete unavailable`, a user-level command, with confirmation |
+| GarageBand and Logic sounds | `/Library/Application Support/...` | In the app: Sound Library → Remove (needs admin, so a guide only) |
+| Time Machine local snapshots | Count from `tmutil` (already shown) | Explain that macOS frees them on its own |
+
+Tests: detection and sizes on fixtures. The deep links are checked by hand.
+
+## Phase 5: Login items and background apps
+
+Honest limit: macOS has no public API to list or turn off *other* apps' login items, and only
+root can dump that list. So:
+
+- **View:**
+  - plists in `~/Library/LaunchAgents`, `/Library/LaunchAgents` and `/Library/LaunchDaemons`
+    (all readable), mapped to their apps through Phase 2's inventory;
+  - whether each one is loaded (`launchctl print gui/<uid>`).
+- **Turn off:**
+  - *Your own LaunchAgents* (`~/Library/LaunchAgents`): unload with `launchctl bootout`, then
+    move to the Trash, with a confirmation and a History entry.
+  - *System-wide items*: a button to System Settings → General → Login Items & Extensions.
+    MacClean never does this itself.
+- **MacClean's own login item** (for the menu bar in Phase 6): `SMAppService.mainApp`, off by
+  default.
+
+Tests: plist parsing and mapping, the bootout command, refusing anything outside
+`~/Library/LaunchAgents`.
+
+## Phase 6: Menu bar, alerts, onboarding, polish
+
+- **Menu bar:** a `MenuBarExtra` showing free space, a "Scan" button and a link to the main
+  window.
+- **Low-disk alert:** a `UserNotifications` alert when free space drops below a threshold you
+  set. It only checks free space, cheaply, every few minutes, and never scans in the background.
+- **Optional scheduled clean:** off by default. Allowlist items only, Trash method, skips
+  anything in use, and sends a notification with the result.
+- **Onboarding:**
+  - what MacClean does and never does;
+  - Full Disk Access, step by step, plus the "data from other apps" prompt;
+  - where Trash, History and Put Back are.
+- **Polish:**
+  - VoiceOver labels and keyboard navigation;
+  - Dynamic Type where macOS supports it;
+  - light and dark mode checks;
+  - an empty state and an error state for every screen;
+  - text kept ready for translation (String Catalog).
+
+## Phase 7: Distribution
+
+- **Developer ID signing** (needs a paid Apple Developer account) and notarization. The
+  `scripts/notarize.sh` script already exists.
+- **DMG** with a background and an Applications link; the DMG itself is signed and notarized
+  too.
+- **Auto-updates with Sparkle 2** (signed appcast). This is the app's first network use: off by
+  default, or a single check you can see. The README's "No network" line changes to say exactly
+  what is contacted.
+- **Privacy:** no analytics and no crash upload. The privacy policy is the README's safety
+  section.
+- **Release checklist:** `swift test`, a universal build, a manual test pass on macOS 14 and on
+  the current version, then notarize, staple and publish.
+
+---
+
+## Rough size and order
+
+| Phase | Size | Depends on |
+| --- | --- | --- |
+| 0 Foundation | Medium | n/a |
+| 1 Storage map | Medium–Large | 0 |
+| 2 Uninstaller | Large | 0 (uses 1's scan engine) |
+| 3 Files and duplicates | Medium–Large | 0, 2 (unused apps) |
+| 4 Apple data guides | Small | 1 |
+| 5 Login items | Medium | 2 |
+| 6 Menu bar and polish | Medium | any |
+| 7 Distribution | Small (plus Apple account) | any |
+
+## Decisions needed from you
+
+1. **Protected folders and files you pick:** may you send a large file or a duplicate from
+   Documents or Downloads to the Trash yourself? The proposal: yes for the default protected
+   folders, but never for iCloud, CloudStorage, Keychains, `.ssh` or folders you add in
+   Settings.
+2. **Network for updates:** is it OK to add Sparkle (opt-in) in Phase 7?
+3. **Scheduled cleaning:** include it in Phase 6 (opt-in) or leave it out?
+4. **Developer ID:** do you have, or plan to get, a paid Apple Developer account?
+5. **Minimum macOS:** keep macOS 14?
