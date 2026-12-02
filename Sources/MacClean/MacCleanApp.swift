@@ -11,9 +11,9 @@ struct MacCleanApp: App {
         Window("MacClean", id: "main") {
             ContentView()
                 .environment(model)
-                .frame(minWidth: 680, minHeight: 560)
+                .frame(minWidth: 860, minHeight: 560)
         }
-        .defaultSize(width: 760, height: 720)
+        .defaultSize(width: 960, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Scan") {

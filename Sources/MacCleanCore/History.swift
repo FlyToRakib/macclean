@@ -2,6 +2,19 @@ import Foundation
 
 public enum CleanMethod: String, Codable, Sendable { case trash, permanent }
 
+/// Which part of MacClean removed an item. Logs written before this existed have none.
+public enum ItemSource: String, Codable, Sendable, Hashable {
+    /// A cache on the fixed allowlist, cleaned by `Cleaner`.
+    case allowlist
+    /// An app and the data it keeps.
+    case app
+    case largeFile
+    case duplicate
+    /// Data left behind by an app that is no longer installed.
+    case leftover
+    case loginItem
+}
+
 /// One cleanup, as written to the deletion log.
 public struct CleanRun: Codable, Identifiable, Sendable, Equatable {
     public struct Entry: Codable, Sendable, Equatable {
@@ -21,6 +34,8 @@ public struct CleanRun: Codable, Identifiable, Sendable, Equatable {
         public var skipped: String?
         /// Paths that could not be moved or deleted (in use, or blocked by macOS).
         public var failures: [String]
+        /// nil in logs written before sources were recorded; those were all allowlist items.
+        public var source: ItemSource? = nil
     }
 
     public let id: UUID

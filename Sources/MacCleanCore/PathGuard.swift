@@ -19,6 +19,9 @@ public struct PathGuard: Sendable {
         case insideProtected(String)
         case containsProtected(String)
         case outsideItem
+        case outsideAllowedRoots
+        case isAllowedRoot(String)
+        case changedSinceScan
 
         public var description: String {
             switch self {
@@ -32,6 +35,9 @@ public struct PathGuard: Sendable {
             case .insideProtected(let p): return "refused: inside protected \(p)"
             case .containsProtected(let p): return "refused: contains protected \(p)"
             case .outsideItem: return "refused: not inside the item being cleaned"
+            case .outsideAllowedRoots: return "refused: not inside a folder MacClean may change"
+            case .isAllowedRoot(let p): return "refused: \(p) itself"
+            case .changedSinceScan: return "refused: changed since it was scanned"
             }
         }
     }
@@ -40,11 +46,21 @@ public struct PathGuard: Sendable {
     public let home: String
     /// Protected folders, resolved. Nothing that equals, contains or sits inside one is touched.
     public let protected: [String]
+    /// Folders outside home that `checkTarget` may reach (for example `/Applications`), resolved.
+    /// The allowlist cleaner (`checkFolder`, `checkEntry`) never uses these: it stays home-only.
+    public let extraRoots: [String]
 
     /// - Parameters:
     ///   - home: the home folder. Resolved with `realpath`, so a temp folder under `/var` works in tests.
     ///   - protectedPaths: absolute paths. Each is protected both as written and as resolved.
-    public init(home: URL, protectedPaths: [String]) {
+    ///   - extraRoots: folders outside home that user-picked items may live in. System folders
+    ///     (`/`, `/System`, `/Library`, `/usr`...) are dropped even if passed.
+    public init(home: URL, protectedPaths: [String], extraRoots: [String] = []) {
+        self.init(home: home, protectedPaths: protectedPaths, extraRoots: extraRoots, keepSystemRoots: false)
+    }
+
+    /// `keepSystemRoots` is only for tests, whose fake `/Applications` lives under `/private/var`.
+    init(home: URL, protectedPaths: [String], extraRoots: [String], keepSystemRoots: Bool) {
         let h = PathGuard.resolve(home.path) ?? PathGuard.normalize(home.path) ?? home.path
         self.home = h
         var list: [String] = []
@@ -54,7 +70,30 @@ public struct PathGuard: Sendable {
         }
         var seen = Set<String>()
         self.protected = list.filter { seen.insert($0.lowercased()).inserted }
+        self.extraRoots = extraRoots.compactMap { r in
+            guard let n = PathGuard.resolve(r) ?? PathGuard.normalize(r) else { return nil }
+            if n.lowercased() == h.lowercased() || PathGuard.isInside(h, n) { return nil }
+            return !keepSystemRoots && PathGuard.isSystemPath(n) ? nil : n
+        }
     }
+
+    /// The folders a user-picked item may live in: home, then the extra roots.
+    public var allowedRoots: [String] { [home] + extraRoots }
+
+    /// Folders that never become an allowed root, and that nothing is ever taken from.
+    public static let systemPaths: [String] = [
+        "/System", "/Library", "/usr", "/bin", "/sbin", "/private", "/var", "/etc", "/tmp",
+        "/opt", "/cores", "/dev", "/Volumes", "/Users", "/Network",
+    ]
+
+    /// `/`, a system folder, or something inside one.
+    public static func isSystemPath(_ p: String) -> Bool {
+        if p == "/" { return true }
+        return systemPaths.contains { p.lowercased() == $0.lowercased() || isInside(p, $0) }
+    }
+
+    /// Fixed folders that hold apps. `/Applications` is the only one outside home.
+    public static let applicationRoots = ["/Applications"]
 
     /// Folders protected for everyone, relative to the home folder.
     public static let defaultProtectedRelative: [String] = [
@@ -95,6 +134,31 @@ public struct PathGuard: Sendable {
         try refuseSymlinks(from: home, to: p)
         try refuseProtected(p)
         return p
+    }
+
+    /// Checks a file or folder the person picked (an app, a large file, a duplicate) right
+    /// before it goes to the Trash. It must be strictly inside home or an extra root, with no
+    /// symlink anywhere below that root, and clear of every protected folder.
+    @discardableResult
+    public func checkTarget(_ path: String) throws -> String {
+        guard path.hasPrefix("/") else { throw Refusal.notAbsolute }
+        guard !path.contains("..") else { throw Refusal.dotComponents }
+        guard let p = PathGuard.normalize(path) else { throw Refusal.dotComponents }
+        for r in allowedRoots where p.lowercased() == r.lowercased() {
+            throw r == home ? Refusal.isHome : Refusal.isAllowedRoot(r)
+        }
+        guard let root = allowedRoots.first(where: { PathGuard.isInside(p, $0) }) else {
+            throw extraRoots.isEmpty ? Refusal.outsideHome : Refusal.outsideAllowedRoots
+        }
+        try refuseSymlinks(from: root, to: p)
+        try refuseProtected(p)
+        if let r = PathGuard.resolve(p), r.lowercased() != p.lowercased() { throw Refusal.symlink(p) }
+        return p
+    }
+
+    /// True when `p` is strictly inside home or an extra root.
+    public func isWithinAllowedRoots(_ p: String) -> Bool {
+        allowedRoots.contains { PathGuard.isInside(p, $0) }
     }
 
     // MARK: - Helpers

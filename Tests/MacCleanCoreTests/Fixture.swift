@@ -71,3 +71,25 @@ struct FixtureRemover: Remover {
         try FileManager.default.moveItem(atPath: from, toPath: to)
     }
 }
+
+extension Fixture {
+    /// A fake `/Applications` next to the fake home folder.
+    var applications: String { root + "/Applications" }
+
+    @discardableResult
+    func app(_ name: String, bytes: Int = 20_000) throws -> String {
+        let p = applications + "/" + name + ".app"
+        let bin = p + "/Contents/MacOS/" + name
+        try FileManager.default.createDirectory(atPath: (bin as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: bytes).write(to: URL(fileURLWithPath: bin))
+        return p
+    }
+
+    /// A guard that may also reach the fake `/Applications`. It lives under `/private/var`, which
+    /// the public initializer drops as a system folder, so this uses the test-only one.
+    func appsGuard(extra: [String] = []) throws -> PathGuard {
+        try FileManager.default.createDirectory(atPath: applications, withIntermediateDirectories: true)
+        return PathGuard(home: URL(fileURLWithPath: home), protectedPaths: PathGuard.defaultProtected(home: home) + extra,
+                         extraRoots: [applications], keepSystemRoots: true)
+    }
+}

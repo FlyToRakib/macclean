@@ -3,30 +3,29 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab: Tab = .cleanUp
+    @State private var section: SidebarSection? = .cleanUp
     @State private var confirming = false
 
-    enum Tab: String, CaseIterable, Identifiable {
-        case cleanUp = "Clean Up", history = "History"
-        var id: String { rawValue }
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            switch tab {
-            case .cleanUp: cleanUp
-            case .history: HistoryView()
-            }
-        }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("View", selection: $tab) {
-                    ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+        NavigationSplitView {
+            List(selection: $section) {
+                Section("Clean") {
+                    ForEach(SidebarSection.available(in: .clean)) { SidebarRow(section: $0) }
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 220)
+                Section("Activity") {
+                    ForEach(SidebarSection.available(in: .activity)) { SidebarRow(section: $0) }
+                }
             }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+        } detail: {
+            Group {
+                switch section ?? .cleanUp {
+                case .cleanUp: cleanUp
+                case .history: HistoryView()
+                }
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+            .navigationTitle((section ?? .cleanUp).title)
         }
         .task {
             // Scanning only reads, so start right away.
@@ -63,6 +62,50 @@ struct ContentView: View {
                 BottomBar(confirm: { confirming = true })
             }
         }
+    }
+}
+
+// MARK: - Sidebar
+
+/// The sidebar's sections. Later phases add cases (Storage Map, Applications...) and list them
+/// in `available(in:)` once they ship, so the sidebar never shows an empty screen.
+enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
+    case cleanUp, history
+
+    enum Group { case clean, activity }
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .cleanUp: return "Clean Up"
+        case .history: return "History"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .cleanUp: return "sparkles"
+        case .history: return "clock.arrow.circlepath"
+        }
+    }
+
+    var group: Group {
+        switch self {
+        case .cleanUp: return .clean
+        case .history: return .activity
+        }
+    }
+
+    static func available(in group: Group) -> [SidebarSection] {
+        allCases.filter { $0.group == group }
+    }
+}
+
+struct SidebarRow: View {
+    let section: SidebarSection
+    var body: some View {
+        Label(section.title, systemImage: section.symbol).tag(section)
     }
 }
 

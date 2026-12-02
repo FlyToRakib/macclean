@@ -31,7 +31,7 @@ no admin, deletion log).
 
 ---
 
-## Phase 0: Foundation
+## Phase 0: Foundation (done, except the scan engine)
 
 Prepares the code for many features. No visible change apart from navigation.
 
@@ -49,7 +49,7 @@ Prepares the code for many features. No visible change apart from navigation.
 - **History format:** add an optional `source` (`allowlist`, `app`, `largeFile`, `duplicate`,
   `leftover`, `loginItem`) to `CleanRun.Item`, decoding old files without it. `restore()`
   already works for any trashed entry.
-- **Scanning infrastructure:** a shared, cancellable scan engine with progress and a cache of
+- **Scanning infrastructure** (moved to Phase 1, where its first user is): a shared, cancellable scan engine with progress and a cache of
   the last results (`~/Library/Caches/com.flytorakib.macclean/`, which is already excluded
   from cleaning). Later phases reuse it instead of walking the disk again.
 

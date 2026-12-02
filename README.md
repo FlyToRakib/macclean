@@ -14,7 +14,7 @@ folders and running-app checks, plus a Trash-first cleanup you can undo.
 Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
 
 ```bash
-swift test                    # 36 tests: path guard, allowlist, cleaner, sizes, history
+swift test                    # 53 tests: path guard, allowlist, cleaner, trash action, sizes, history
 scripts/build-app.sh          # builds build/MacClean.app, ad-hoc signed, Hardened Runtime
 open build/MacClean.app
 .build/debug/macclean-report  # read-only text report, same layout as `mac-clean`
@@ -83,6 +83,14 @@ Layout:
    sizes are shown as "or more", the Trash size is hidden), and deep-links to System Settings.
 8. **No telemetry, no network.** The app makes no network calls. The only external program it
    runs is `/usr/bin/tmutil listlocalsnapshots /` (read-only) to count local snapshots.
+9. **Two deletion paths, never mixed.** The allowlist cleaner above is the only one that can
+   pre-select anything or delete permanently. Things you pick one by one in later versions
+   (apps, large files, duplicates) go through `TrashAction` instead: Trash only, re-checked with
+   `PathGuard.checkTarget` right before moving, refused if the file changed since the scan
+   (device, inode, size and date are compared), skipped while its app runs. Outside home it can
+   only reach fixed roots such as `/Applications`; system folders (`/System`, `/Library`,
+   `/usr`...) can never become one. Nothing in the app uses it yet: it ships with the
+   uninstaller and file finders in later phases (see [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 "Review yourself" items are never deleted: big folders (Downloads, Trash, device backups, Xcode
 archives and device support, Docker data), the five biggest `~/Library/Application Support`

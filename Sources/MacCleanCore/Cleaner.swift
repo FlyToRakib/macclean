@@ -52,7 +52,7 @@ public struct Cleaner: Sendable {
             progress?(item.label)
             let path = item.path(home: pathGuard.home)
             var result = CleanRun.Item(itemID: item.id, label: item.label, path: path, bytesRemoved: 0,
-                                       entries: [], skipped: nil, failures: [])
+                                       entries: [], skipped: nil, failures: [], source: .allowlist)
             defer { run.items.append(result) }
 
             // Only items that are literally on the built-in list.
@@ -130,7 +130,9 @@ public struct Cleaner: Sendable {
     }
 
     /// Moves a trash run's entries back to where they were. Nothing is overwritten: if the app
-    /// already rebuilt a folder, the trashed copy stays in the Trash.
+    /// already rebuilt a folder, the trashed copy stays in the Trash. Works for runs from
+    /// `TrashAction` too; entries outside home go back only if this guard has their root
+    /// (for example `/Applications`).
     public func restore(_ run: CleanRun) -> RestoreResult {
         var r = RestoreResult()
         guard run.method == .trash else { return r }
@@ -140,7 +142,7 @@ public struct Cleaner: Sendable {
                 guard let t = e.trashed else { continue }
                 let resolved = PathGuard.resolve(t)
                 guard let src = resolved, PathGuard.isInside(src, trash) else { r.missing += 1; continue }
-                guard let dst = PathGuard.normalize(e.original), PathGuard.isInside(dst, pathGuard.home),
+                guard let dst = PathGuard.normalize(e.original), pathGuard.isWithinAllowedRoots(dst),
                       !e.original.contains("..") else {
                     r.failures.append("\(e.original): refused")
                     continue
