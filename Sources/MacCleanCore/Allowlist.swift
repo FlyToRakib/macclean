@@ -131,6 +131,6 @@ public enum Allowlist {
 }
 
 public enum AppInfo {
-    public static let bundleIdentifier = "app.macclean.MacClean"
+    public static let bundleIdentifier = "com.flytorakib.macclean"
     public static let name = "MacClean"
 }

@@ -126,9 +126,9 @@ and **notarized** by Apple.
    `spctl`, and leaves `build/MacClean-<version>.zip` to share. A DMG works the same way (sign
    and notarize the DMG too).
 
-`notarytool` and `stapler` ship with the Command Line Tools; Xcode isn't needed. Change the
-bundle identifier (`app.macclean.MacClean` in `Resources/Info.plist` and `AppInfo` in
-`Allowlist.swift`) to one you own before shipping.
+`notarytool` and `stapler` ship with the Command Line Tools; Xcode isn't needed. The bundle
+identifier (`com.flytorakib.macclean`) lives in `Resources/Info.plist` and `AppInfo` in
+`Allowlist.swift`; change both if you fork and ship your own build.
 
 ### Without a paid account
 

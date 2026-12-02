@@ -7,7 +7,7 @@ import Testing
 
     func cleaner(_ fx: Fixture, running: [String] = []) -> Cleaner {
         Cleaner(pathGuard: fx.pathGuard(), running: StaticRunningApps(running),
-                remover: FixtureRemover(trash: fx.trash), excludedCacheNames: ["app.macclean.macclean"],
+                remover: FixtureRemover(trash: fx.trash), excludedCacheNames: ["com.flytorakib.macclean"],
                 trashFolder: fx.trash)
     }
 
@@ -26,14 +26,14 @@ import Testing
         let fx = try Fixture()
         try fx.file("Library/Caches/com.a/x")
         try fx.file("Library/Caches/com.b")
-        try fx.file("Library/Caches/app.macclean.MacClean/own")
+        try fx.file("Library/Caches/com.flytorakib.macclean/own")
         let precious = try fx.file("Documents/precious.txt")
         try fx.symlink("Library/Caches/link-to-docs", to: fx.path("Documents"))
         try cleaner(fx).clean([item("library-caches")], method: .permanent)
         #expect(fx.exists(fx.path("Library/Caches")))
         #expect(!fx.exists(fx.path("Library/Caches/com.a")))
         #expect(!fx.exists(fx.path("Library/Caches/com.b")))
-        #expect(fx.exists(fx.path("Library/Caches/app.macclean.MacClean/own")))   // our own cache stays
+        #expect(fx.exists(fx.path("Library/Caches/com.flytorakib.macclean/own")))   // our own cache stays
         #expect(fx.exists(fx.path("Library/Caches/link-to-docs")))                 // symlink untouched
         #expect(fx.exists(precious))                                               // and its target
     }
