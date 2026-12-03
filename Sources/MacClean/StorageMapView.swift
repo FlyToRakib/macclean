@@ -403,7 +403,7 @@ struct StorageRow: View {
         .onTapGesture { open(child) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(child.canOpen ? .isButton : [])
-        .accessibilityAction(named: "Open") { open(child) }
+        .accessibilityAction { open(child) }
     }
 
     private var icon: String {

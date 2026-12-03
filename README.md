@@ -14,11 +14,12 @@ folders and running-app checks, plus a Trash-first cleanup you can undo.
 Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
 
 ```bash
-swift test                    # 70 tests: path guard, allowlist, cleaner, trash action, storage map, history
+swift test                    # 88 tests: path guard, allowlist, cleaner, trash action, storage map, apps, history
 scripts/build-app.sh          # builds build/MacClean.app, ad-hoc signed, Hardened Runtime
 open build/MacClean.app
 .build/debug/macclean-report  # read-only text report, same layout as `mac-clean`
 .build/debug/macclean-report --storage  # read-only storage map summary (categories, biggest folders)
+.build/debug/macclean-report --apps     # read-only: apps, their data, why any can't be removed, leftovers
 swift scripts/make-icon.swift # regenerates Resources/AppIcon.icns
 ```
 
@@ -53,6 +54,31 @@ A read-only map of what fills the disk (sidebar → Storage Map, or ⇧⌘R):
   screen isn't empty at launch. Deleting that file is harmless.
 
 Nothing on this screen moves or deletes anything.
+
+## Applications
+
+Sidebar → Applications lists the apps in `/Applications` and `~/Applications` with their size,
+version and when they were last opened (from Spotlight), sortable by size, name or last opened.
+
+**Removing an app** moves it and the data you tick to the Trash, after a confirmation; History
+can put it all back. Its data is found in `~/Library` by the app's bundle ID (Container,
+Application Support, Caches, Preferences, saved state, web data, logs, launch agents; ticked) and
+by its name or developer team (unticked, because such folders can be shared). MacClean refuses,
+and says why, when an app:
+
+- is made by Apple or lives in `/System`, or is MacClean itself;
+- is open;
+- comes with its own uninstaller in its folder (Adobe, Maxon...);
+- installed system helpers (a privileged helper, system extension, or a launch daemon/agent in
+  `/Library` tied to it): those need an administrator, so use the app's own uninstaller;
+- is installed for all users (root-owned, often from the App Store), which needs an administrator;
+- is protected by macOS's App Management setting (drag it to the Trash in Finder, or allow
+  MacClean under Privacy & Security → App Management).
+
+**Leftovers** are folders named after bundle IDs of apps that aren't installed (Containers,
+saved state, scripts, web data, preferences). MacClean skips Apple's, anything macOS knows an app
+for, helpers of installed apps, and anything from the same developer as an installed app (they
+share updaters). They are guesses, so nothing is ticked.
 
 ## Safety model
 
@@ -111,8 +137,8 @@ Nothing on this screen moves or deletes anything.
    `PathGuard.checkTarget` right before moving, refused if the file changed since the scan
    (device, inode, size and date are compared), skipped while its app runs. Outside home it can
    only reach fixed roots such as `/Applications`; system folders (`/System`, `/Library`,
-   `/usr`...) can never become one. Nothing in the app uses it yet: it ships with the
-   uninstaller and file finders in later phases (see [docs/ROADMAP.md](docs/ROADMAP.md)).
+   `/usr`...) can never become one. The app uninstaller and leftovers use it; the file finders
+   in later phases will too (see [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 "Review yourself" items are never deleted: big folders (Downloads, Trash, device backups, Xcode
 archives and device support, Docker data), the five biggest `~/Library/Application Support`

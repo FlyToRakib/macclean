@@ -25,6 +25,13 @@ final class AppModel {
     private var storageTask: Task<Void, Never>?
     let storageCache = StorageCache(directory: StorageCache.defaultDirectory())
 
+    // Applications
+    var apps: [InstalledApp] = []
+    var appsLoading = false
+    var appsScanned = false
+    private(set) var appRefusals: [String: AppRemoval.Refusal] = [:]
+    var leftovers: [LeftoverGroup] = []
+
     // Access, history, results
     var fullDiskAccess: FullDiskAccess.Status = .unknown
     var history: [CleanRun] = []
@@ -49,7 +56,8 @@ final class AppModel {
         let extra = UserDefaults.standard.stringArray(forKey: "userProtectedFolders") ?? []
         userProtected = extra
         pathGuard = PathGuard(home: FileManager.default.homeDirectoryForCurrentUser,
-                              protectedPaths: PathGuard.defaultProtected(home: FileManager.default.homeDirectoryForCurrentUser.path) + extra)
+                              protectedPaths: PathGuard.defaultProtected(home: FileManager.default.homeDirectoryForCurrentUser.path) + extra,
+                              extraRoots: PathGuard.applicationRoots)
         history = historyStore.load()
         let cache = storageCache
         Task {
@@ -62,7 +70,10 @@ final class AppModel {
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshInUse() }
+                MainActor.assumeIsolated {
+                    self?.refreshInUse()
+                    self?.refreshAppRefusals()
+                }
             }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -80,7 +91,10 @@ final class AppModel {
     var defaultProtected: [String] { PathGuard.defaultProtected(home: home) }
 
     private func rebuildGuard() {
-        pathGuard = PathGuard(home: URL(fileURLWithPath: home), protectedPaths: defaultProtected + userProtected)
+        // /Applications is reachable only by user-picked removals (apps) and Put Back; the
+        // allowlist cleaner stays inside home whatever the roots are.
+        pathGuard = PathGuard(home: URL(fileURLWithPath: home), protectedPaths: defaultProtected + userProtected,
+                              extraRoots: PathGuard.applicationRoots)
     }
 
     // MARK: - Derived
@@ -170,6 +184,59 @@ final class AppModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.settings.Storage") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    // MARK: - Applications
+
+    /// Lists installed apps and possible leftovers. Read-only.
+    func scanApps() {
+        guard !appsLoading else { return }
+        appsLoading = true
+        let home = self.home
+        Task {
+            let found = await Task.detached(priority: .userInitiated) {
+                await AppInventory.scan(roots: AppInventory.defaultRoots(home: home))
+            }.value
+            apps = found
+            refreshAppRefusals()
+            let ids = Set(found.compactMap(\.bundleID))
+            leftovers = await Task.detached(priority: .utility) {
+                AppLeftovers.find(home: home, installedIDs: ids)
+            }.value
+            appsLoading = false
+            appsScanned = true
+        }
+    }
+
+    /// Re-checks why each app can't be removed (it may have been opened or quit).
+    func refreshAppRefusals() {
+        guard !apps.isEmpty else { return }
+        let running = StaticRunningApps(RunningApps().snapshot())
+        var out: [String: AppRemoval.Refusal] = [:]
+        for a in apps {
+            if let r = AppRemoval.refusal(for: a, pathGuard: pathGuard, running: running) { out[a.path] = r }
+        }
+        appRefusals = out
+    }
+
+    /// The app's data in ~/Library, measured off the main thread.
+    func footprint(for app: InstalledApp) async -> [AppDataItem] {
+        let home = self.home, all = apps
+        return await Task.detached(priority: .userInitiated) {
+            AppFootprint.find(for: app, home: home, installed: all)
+        }.value
+    }
+
+    /// Moves user-picked items to the Trash, logs the run and rescans. Returns the run.
+    func moveToTrash(_ targets: [TrashTarget]) async -> CleanRun {
+        let action = TrashAction(pathGuard: pathGuard)
+        let run = await Task.detached(priority: .userInitiated) { action.run(targets) }.value
+        try? historyStore.save(run)
+        history = historyStore.load()
+        refreshDisk()
+        appsScanned = false
+        scanApps()
+        return run
     }
 
     func toggle(_ id: String) {

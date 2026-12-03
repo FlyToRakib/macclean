@@ -82,7 +82,10 @@ Shipped: free space including purgeable space, a parallel cancellable scanner, c
 
 Tests: tree sizes on a fixture, top-N folding, category rules, cancellation.
 
-## Phase 2: Applications and uninstaller
+## Phase 2: Applications and uninstaller (done)
+
+Shipped as planned, plus a separate refusal for macOS's App Management protection (apps you own that macOS won't let another app change). Unloading a user LaunchAgent before trashing it moves to Phase 5 with the rest of the launchctl handling; for now the agent's plist goes to the Trash and the job stops at the next login.
+
 
 **Inventory** (`AppInventory`, read-only):
 - The `.app` bundles in `/Applications`, `~/Applications` and their subfolders (for example

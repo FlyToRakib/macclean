@@ -25,6 +25,7 @@ struct ContentView: View {
                 switch section ?? .cleanUp {
                 case .storageMap: StorageMapView()
                 case .cleanUp: cleanUp
+                case .applications: AppsView()
                 case .history: HistoryView()
                 }
             }
@@ -74,7 +75,7 @@ struct ContentView: View {
 /// The sidebar's sections. Later phases add cases (Storage Map, Applications...) and list them
 /// in `available(in:)` once they ship, so the sidebar never shows an empty screen.
 enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
-    case storageMap, cleanUp, history
+    case storageMap, cleanUp, applications, history
 
     enum Group { case storage, clean, activity }
 
@@ -84,6 +85,7 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
         switch self {
         case .storageMap: return "Storage Map"
         case .cleanUp: return "Clean Up"
+        case .applications: return "Applications"
         case .history: return "History"
         }
     }
@@ -92,6 +94,7 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
         switch self {
         case .storageMap: return "chart.pie"
         case .cleanUp: return "sparkles"
+        case .applications: return "square.grid.2x2"
         case .history: return "clock.arrow.circlepath"
         }
     }
@@ -99,7 +102,7 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
     var group: Group {
         switch self {
         case .storageMap: return .storage
-        case .cleanUp: return .clean
+        case .cleanUp, .applications: return .clean
         case .history: return .activity
         }
     }

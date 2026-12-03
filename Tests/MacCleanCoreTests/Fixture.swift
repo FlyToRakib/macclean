@@ -76,12 +76,22 @@ extension Fixture {
     /// A fake `/Applications` next to the fake home folder.
     var applications: String { root + "/Applications" }
 
+    /// A fake app bundle. `in` is a folder under the fake /Applications (for vendor folders).
     @discardableResult
-    func app(_ name: String, bytes: Int = 20_000) throws -> String {
-        let p = applications + "/" + name + ".app"
+    func app(_ name: String, bytes: Int = 20_000, bundleID: String? = nil, in folder: String? = nil,
+             receipt: Bool = false) throws -> String {
+        let dir = folder.map { applications + "/" + $0 } ?? applications
+        let p = dir + "/" + name + ".app"
         let bin = p + "/Contents/MacOS/" + name
         try FileManager.default.createDirectory(atPath: (bin as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         try Data(repeating: 1, count: bytes).write(to: URL(fileURLWithPath: bin))
+        var info: [String: Any] = ["CFBundleName": name, "CFBundleShortVersionString": "1.2"]
+        if let bundleID { info["CFBundleIdentifier"] = bundleID }
+        (info as NSDictionary).write(toFile: p + "/Contents/Info.plist", atomically: true)
+        if receipt {
+            try FileManager.default.createDirectory(atPath: p + "/Contents/_MASReceipt", withIntermediateDirectories: true)
+            try Data([1]).write(to: URL(fileURLWithPath: p + "/Contents/_MASReceipt/receipt"))
+        }
         return p
     }
 

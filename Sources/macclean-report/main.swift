@@ -10,6 +10,34 @@ func f(_ b: Int64) -> String { let t = Format.scriptStyle(b); return String(repe
 
 let sem = DispatchSemaphore(value: 0)
 
+// `macclean-report --apps`: installed apps, what MacClean would refuse, and leftovers.
+if CommandLine.arguments.contains("--apps") {
+    Task {
+        let home = guardrail.home
+        let appsGuard = PathGuard(home: homeURL, protectedPaths: PathGuard.defaultProtected(home: home),
+                                  extraRoots: PathGuard.applicationRoots)
+        let apps = await AppInventory.scan(roots: AppInventory.defaultRoots(home: home))
+        let running = RunningApps()
+        print("Apps (\(apps.count)):")
+        for a in apps {
+            let data = AppFootprint.find(for: a, home: home, installed: apps)
+            let dataBytes = data.reduce(0) { $0 + $1.bytes }
+            var line = "  \(f(a.bytes)) +\(f(dataBytes)) data  \(a.name)"
+            if a.isAppStore { line += " [App Store]" }
+            if let d = a.lastUsed { line += " (last used \(d.formatted(date: .abbreviated, time: .omitted)))" }
+            print(line)
+            if let r = AppRemoval.refusal(for: a, pathGuard: appsGuard, running: running) { print("        refused: \(r)") }
+            for d in data.prefix(4) { print("        \(f(d.bytes))  \(d.kind) [\(d.match.rawValue)]  \(Format.tilde(d.path))") }
+        }
+        let leftovers = AppLeftovers.find(home: home, installedIDs: Set(apps.compactMap(\.bundleID)))
+        print("\nPossible leftovers (\(leftovers.count)):")
+        for g in leftovers.prefix(25) { print("  \(f(g.bytes))  \(g.bundleID)  (\(g.items.map(\.kind).joined(separator: ", ")))") }
+        sem.signal()
+    }
+    sem.wait()
+    exit(0)
+}
+
 // `macclean-report --storage`: the storage map's categories and biggest folders.
 if CommandLine.arguments.contains("--storage") {
     Task {
