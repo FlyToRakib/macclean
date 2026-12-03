@@ -10,6 +10,8 @@ public enum FileWalk {
         public let isDirectory: Bool
         public let isRegularFile: Bool
         public let isSymlink: Bool
+        /// A folder macOS wouldn't let us list (usually missing Full Disk Access).
+        public let unreadable: Bool
         public let stat: stat
     }
 
@@ -46,6 +48,7 @@ public enum FileWalk {
                 isDirectory: info == FTS_D || info == FTS_DNR || info == FTS_DC,
                 isRegularFile: info == FTS_F,
                 isSymlink: info == FTS_SL || info == FTS_SLNONE,
+                unreadable: info == FTS_DNR || info == FTS_ERR,
                 stat: sp.pointee)
             switch body(e) {
             case .continue: break

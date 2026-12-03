@@ -14,10 +14,11 @@ folders and running-app checks, plus a Trash-first cleanup you can undo.
 Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
 
 ```bash
-swift test                    # 53 tests: path guard, allowlist, cleaner, trash action, sizes, history
+swift test                    # 70 tests: path guard, allowlist, cleaner, trash action, storage map, history
 scripts/build-app.sh          # builds build/MacClean.app, ad-hoc signed, Hardened Runtime
 open build/MacClean.app
 .build/debug/macclean-report  # read-only text report, same layout as `mac-clean`
+.build/debug/macclean-report --storage  # read-only storage map summary (categories, biggest folders)
 swift scripts/make-icon.swift # regenerates Resources/AppIcon.icns
 ```
 
@@ -31,6 +32,27 @@ Layout:
 | `Sources/MacClean` | The SwiftUI app. |
 | `Sources/macclean-report` | Read-only CLI report for comparing scans with the script. |
 | `Tests/MacCleanCoreTests` | Tests. They create a fake home folder in the system temp folder and only delete inside it. |
+
+## Storage Map
+
+A read-only map of what fills the disk (sidebar → Storage Map, or ⇧⌘R):
+
+- **Free space like System Settings shows it:** free now, plus what macOS can free by itself
+  (purgeable space: caches it manages, iCloud copies, local snapshots).
+- **Categories:** Applications, Developer, Caches, Downloads, Documents & Desktop, Photos &
+  Videos, Music & TV, iCloud Drive and cloud folders, Mail & Messages, Trash, other files in
+  your home folder, and "macOS and system data" (used space outside what MacClean can scan,
+  plus folders it couldn't read). "Open Storage Settings…" goes to Apple's own breakdown.
+- **Treemap and list** of your home folder and `/Applications`; click a folder to open it, and
+  Reveal in Finder from any row. Apps and libraries (Photos, Music) count as one item, like in
+  Finder.
+- One walk of the disk with `fts`: no symlinks followed and no other volumes; hard links counted
+  once. On a Mac with about 800,000 files it takes about 20 seconds and can be cancelled. Sizes
+  marked "+" include folders macOS wouldn't let MacClean read (Full Disk Access).
+- The last map is kept in `~/Library/Caches/com.flytorakib.macclean/storage-map.json` so the
+  screen isn't empty at launch. Deleting that file is harmless.
+
+Nothing on this screen moves or deletes anything.
 
 ## Safety model
 

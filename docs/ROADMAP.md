@@ -31,7 +31,7 @@ no admin, deletion log).
 
 ---
 
-## Phase 0: Foundation (done, except the scan engine)
+## Phase 0: Foundation (done; the scan engine shipped in Phase 1)
 
 Prepares the code for many features. No visible change apart from navigation.
 
@@ -56,7 +56,10 @@ Prepares the code for many features. No visible change apart from navigation.
 Tests: guard scopes (allowed and refused roots), `TrashAction` refuses changed or replaced
 files, old history files still decode.
 
-## Phase 1: Storage map (read-only)
+## Phase 1: Storage map (read-only) (done)
+
+Shipped: free space including purgeable space, a parallel cancellable scanner, categories, a treemap with drill-down, a list with Reveal in Finder, a cached last map and `macclean-report --storage`. The Spotlight fast path moves to Phase 3, where large-file search needs it.
+
 
 - **Free space that matches System Settings:** extend `DiskSpace` with
   `volumeAvailableCapacityForImportantUsageKey` (includes purgeable space) next to the

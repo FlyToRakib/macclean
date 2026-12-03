@@ -9,6 +9,36 @@ let scanner = Scanner(pathGuard: guardrail)
 func f(_ b: Int64) -> String { let t = Format.scriptStyle(b); return String(repeating: " ", count: max(0, 7 - t.count)) + t }
 
 let sem = DispatchSemaphore(value: 0)
+
+// `macclean-report --storage`: the storage map's categories and biggest folders.
+if CommandLine.arguments.contains("--storage") {
+    Task {
+        let home = guardrail.home
+        var o = StorageTreeOptions()
+        o.pinned = StorageCategories.pinnedPaths(home: home)
+        let start = Date()
+        guard let map = await StorageScanner(roots: StorageScanner.defaultRoots(home: home), options: o).scan() else {
+            print("cancelled"); exit(1)
+        }
+        let secs = Date().timeIntervalSince(start)
+        if let d = map.disk {
+            print("Disk: \(Format.bytes(d.used)) used, \(Format.bytes(d.available)) free, \(Format.bytes(d.purgeable)) more macOS can free")
+        }
+        let items = map.roots.reduce(0) { $0 + $1.itemCount }
+        print("Scanned \(items) items in \(String(format: "%.1f", secs)) s\(map.complete ? "" : " (some folders unreadable)")\n")
+        for c in StorageCategories.compute(map, home: home) {
+            print("  \(f(c.bytes))  \(c.title)\(c.complete ? "" : " (or more)")")
+        }
+        for r in map.roots {
+            print("\nBiggest in \(Format.tilde(r.path)):")
+            for c in r.children.prefix(10) { print("  \(f(c.bytes))  \(c.name)") }
+        }
+        sem.signal()
+    }
+    sem.wait()
+    exit(0)
+}
+
 Task {
     if let d = DiskSpace.forVolume(of: guardrail.home) {
         print("Disk: \(Format.bytes(d.available)) free of \(Format.bytes(d.total))")

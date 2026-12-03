@@ -20,6 +20,9 @@ struct MacCleanApp: App {
                 Button("Scan Again") { model.scan() }
                     .keyboardShortcut("r")
                     .disabled(model.isBusy)
+                Button("Map Storage") { model.scanStorage() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .disabled(model.storageScanning)
             }
         }
 

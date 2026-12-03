@@ -17,6 +17,14 @@ final class AppModel {
     var selection: Set<String> = []
     var lastScan: Date?
 
+    // Storage map
+    var storageMap: StorageMap? { didSet { storageCategories = storageMap.map { StorageCategories.compute($0, home: home) } ?? [] } }
+    private(set) var storageCategories: [StorageCategory] = []
+    var storageProgress: StorageProgress?
+    var storageScanning = false
+    private var storageTask: Task<Void, Never>?
+    let storageCache = StorageCache(directory: StorageCache.defaultDirectory())
+
     // Access, history, results
     var fullDiskAccess: FullDiskAccess.Status = .unknown
     var history: [CleanRun] = []
@@ -43,6 +51,11 @@ final class AppModel {
         pathGuard = PathGuard(home: FileManager.default.homeDirectoryForCurrentUser,
                               protectedPaths: PathGuard.defaultProtected(home: FileManager.default.homeDirectoryForCurrentUser.path) + extra)
         history = historyStore.load()
+        let cache = storageCache
+        Task {
+            let cached = await Task.detached(priority: .utility) { cache.load() }.value
+            if storageMap == nil { storageMap = cached }
+        }
         refreshDisk()
         refreshAccess()
 
@@ -113,6 +126,49 @@ final class AppModel {
             reviewLoading = true
             review = await Task.detached(priority: .utility) { await scanner.scanReview() }.value
             reviewLoading = false
+        }
+    }
+
+    // MARK: - Storage map (read-only)
+
+    /// Measures the home folder and /Applications. Changes nothing on disk.
+    func scanStorage() {
+        guard !storageScanning else { return }
+        storageScanning = true
+        storageProgress = StorageProgress(items: 0, currentPath: home)
+        refreshDisk()
+        var options = StorageTreeOptions()
+        options.pinned = StorageCategories.pinnedPaths(home: home)
+        let scanner = StorageScanner(roots: StorageScanner.defaultRoots(home: home), options: options)
+        let cache = storageCache
+        let work = Task.detached(priority: .userInitiated) {
+            await scanner.scan { p in
+                Task { @MainActor [weak self] in
+                    guard let self, self.storageScanning else { return }
+                    if p.items >= (self.storageProgress?.items ?? 0) { self.storageProgress = p }
+                }
+            }
+        }
+        storageTask = Task {
+            // A detached task doesn't inherit cancellation, so pass Cancel through by hand.
+            let map = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            if let map {
+                storageMap = map
+                try? await Task.detached(priority: .utility) { try cache.save(map) }.value
+            }
+            storageScanning = false
+            storageProgress = nil
+            storageTask = nil
+        }
+    }
+
+    func cancelStorageScan() {
+        storageTask?.cancel()
+    }
+
+    func openStorageSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.Storage") {
+            NSWorkspace.shared.open(url)
         }
     }
 

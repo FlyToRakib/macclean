@@ -9,6 +9,9 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $section) {
+                Section("Storage") {
+                    ForEach(SidebarSection.available(in: .storage)) { SidebarRow(section: $0) }
+                }
                 Section("Clean") {
                     ForEach(SidebarSection.available(in: .clean)) { SidebarRow(section: $0) }
                 }
@@ -20,6 +23,7 @@ struct ContentView: View {
         } detail: {
             Group {
                 switch section ?? .cleanUp {
+                case .storageMap: StorageMapView()
                 case .cleanUp: cleanUp
                 case .history: HistoryView()
                 }
@@ -70,14 +74,15 @@ struct ContentView: View {
 /// The sidebar's sections. Later phases add cases (Storage Map, Applications...) and list them
 /// in `available(in:)` once they ship, so the sidebar never shows an empty screen.
 enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
-    case cleanUp, history
+    case storageMap, cleanUp, history
 
-    enum Group { case clean, activity }
+    enum Group { case storage, clean, activity }
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .storageMap: return "Storage Map"
         case .cleanUp: return "Clean Up"
         case .history: return "History"
         }
@@ -85,6 +90,7 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
 
     var symbol: String {
         switch self {
+        case .storageMap: return "chart.pie"
         case .cleanUp: return "sparkles"
         case .history: return "clock.arrow.circlepath"
         }
@@ -92,6 +98,7 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
 
     var group: Group {
         switch self {
+        case .storageMap: return .storage
         case .cleanUp: return .clean
         case .history: return .activity
         }
@@ -121,7 +128,8 @@ struct DiskHeader: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Macintosh HD").font(.headline)
                         if let d = model.disk {
-                            Text("\(Format.bytes(d.available)) free of \(Format.bytes(d.total))")
+                            Text("\(Format.bytes(d.available)) free of \(Format.bytes(d.total))"
+                                 + (d.purgeable >= 500_000_000 ? " · \(Format.bytes(d.purgeable)) more macOS can free by itself" : ""))
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }

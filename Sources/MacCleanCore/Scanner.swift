@@ -33,17 +33,36 @@ public struct ReviewReport: Sendable {
     public init() {}
 }
 
-public struct DiskSpace: Sendable, Equatable {
+public struct DiskSpace: Sendable, Equatable, Codable {
     public let total: Int64
+    /// Free right now, like `df` (blocks available to you).
     public let available: Int64
+    /// What Finder and System Settings call "available": free space plus what macOS can free by
+    /// itself when an app needs room (caches it manages, iCloud copies, local snapshots). nil if
+    /// the volume doesn't report it.
+    public var importantAvailable: Int64? = nil
+
+    public init(total: Int64, available: Int64, importantAvailable: Int64? = nil) {
+        self.total = total
+        self.available = available
+        self.importantAvailable = importantAvailable
+    }
+
     public var used: Int64 { max(0, total - available) }
 
-    /// Same numbers as `df` for the volume holding `path` (free = blocks available to you).
+    /// Space macOS can free on its own ("purgeable"). 0 when unknown.
+    public var purgeable: Int64 { max(0, (importantAvailable ?? available) - available) }
+
+    /// Same numbers as `df` for the volume holding `path`, plus the purgeable-aware figure.
     public static func forVolume(of path: String) -> DiskSpace? {
         var s = statfs()
         guard statfs(path, &s) == 0 else { return nil }
         let bs = Int64(s.f_bsize)
-        return DiskSpace(total: Int64(s.f_blocks) * bs, available: Int64(s.f_bavail) * bs)
+        let important = (try? URL(fileURLWithPath: path)
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+        return DiskSpace(total: Int64(s.f_blocks) * bs, available: Int64(s.f_bavail) * bs,
+                         importantAvailable: important.map { Int64($0) })
     }
 }
 
