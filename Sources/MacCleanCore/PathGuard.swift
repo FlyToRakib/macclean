@@ -44,32 +44,44 @@ public struct PathGuard: Sendable {
 
     /// Fully resolved home folder (no symlinks, no trailing slash).
     public let home: String
-    /// Protected folders, resolved. Nothing that equals, contains or sits inside one is touched.
+    /// Locked folders, resolved. Nothing that equals, contains or sits inside one is touched.
     public let protected: [String]
+    /// Personal folders (Documents, Desktop...), resolved. The cleaner treats them like locked
+    /// folders. A file the person ticks (a large file, a duplicate) may come from inside one, but
+    /// the folder itself, or anything containing it, is still refused.
+    public let personal: [String]
     /// Folders outside home that `checkTarget` may reach (for example `/Applications`), resolved.
     /// The allowlist cleaner (`checkFolder`, `checkEntry`) never uses these: it stays home-only.
     public let extraRoots: [String]
 
     /// - Parameters:
     ///   - home: the home folder. Resolved with `realpath`, so a temp folder under `/var` works in tests.
-    ///   - protectedPaths: absolute paths. Each is protected both as written and as resolved.
+    ///   - protectedPaths: absolute paths, locked. Each is protected both as written and as resolved.
+    ///   - personalPaths: absolute paths, personal (see `personal`). A path that is also locked stays locked.
     ///   - extraRoots: folders outside home that user-picked items may live in. System folders
     ///     (`/`, `/System`, `/Library`, `/usr`...) are dropped even if passed.
-    public init(home: URL, protectedPaths: [String], extraRoots: [String] = []) {
-        self.init(home: home, protectedPaths: protectedPaths, extraRoots: extraRoots, keepSystemRoots: false)
+    public init(home: URL, protectedPaths: [String], personalPaths: [String] = [], extraRoots: [String] = []) {
+        self.init(home: home, protectedPaths: protectedPaths, personalPaths: personalPaths,
+                  extraRoots: extraRoots, keepSystemRoots: false)
     }
 
     /// `keepSystemRoots` is only for tests, whose fake `/Applications` lives under `/private/var`.
-    init(home: URL, protectedPaths: [String], extraRoots: [String], keepSystemRoots: Bool) {
+    init(home: URL, protectedPaths: [String], personalPaths: [String] = [], extraRoots: [String], keepSystemRoots: Bool) {
         let h = PathGuard.resolve(home.path) ?? PathGuard.normalize(home.path) ?? home.path
         self.home = h
-        var list: [String] = []
-        for p in protectedPaths {
-            if let n = PathGuard.normalize(p) { list.append(n) }
-            if let r = PathGuard.resolve(p) { list.append(r) }
+        func expand(_ paths: [String]) -> [String] {
+            var list: [String] = []
+            for p in paths {
+                if let n = PathGuard.normalize(p) { list.append(n) }
+                if let r = PathGuard.resolve(p) { list.append(r) }
+            }
+            var seen = Set<String>()
+            return list.filter { seen.insert($0.lowercased()).inserted }
         }
-        var seen = Set<String>()
-        self.protected = list.filter { seen.insert($0.lowercased()).inserted }
+        let locked = expand(protectedPaths)
+        self.protected = locked
+        let lockedSet = Set(locked.map { $0.lowercased() })
+        self.personal = expand(personalPaths).filter { !lockedSet.contains($0.lowercased()) }
         self.extraRoots = extraRoots.compactMap { r in
             guard let n = PathGuard.resolve(r) ?? PathGuard.normalize(r) else { return nil }
             if n.lowercased() == h.lowercased() || PathGuard.isInside(h, n) { return nil }
@@ -95,9 +107,14 @@ public struct PathGuard: Sendable {
     /// Fixed folders that hold apps. `/Applications` is the only one outside home.
     public static let applicationRoots = ["/Applications"]
 
-    /// Folders protected for everyone, relative to the home folder.
-    public static let defaultProtectedRelative: [String] = [
+    /// Personal folders, relative to the home folder. Off-limits to the cleaner; files the
+    /// person ticks one by one may come from inside them.
+    public static let defaultPersonalRelative: [String] = [
         "Documents", "Desktop", "Pictures", "Movies", "Music", "Downloads",
+    ]
+
+    /// Locked folders, relative to the home folder. Nothing in them is ever touched.
+    public static let defaultLockedRelative: [String] = [
         "Library/Mobile Documents",   // iCloud Drive
         "Library/CloudStorage",       // Dropbox, Google Drive, OneDrive...
         "Library/Keychains",
@@ -105,8 +122,21 @@ public struct PathGuard: Sendable {
         ".cache/node/corepack",       // package managers that Corepack runs from here
     ]
 
+    /// Every default protected folder, personal and locked.
+    public static var defaultProtectedRelative: [String] { defaultPersonalRelative + defaultLockedRelative }
+
     public static func defaultProtected(home: String) -> [String] {
         defaultProtectedRelative.map { home + "/" + $0 }
+    }
+
+    public static func defaultPersonal(home: String) -> [String] { defaultPersonalRelative.map { home + "/" + $0 } }
+    public static func defaultLocked(home: String) -> [String] { defaultLockedRelative.map { home + "/" + $0 } }
+
+    /// The guard the app uses: default locked folders plus the person's own (all locked),
+    /// default personal folders, and the given extra roots.
+    public static func standard(home: URL, userProtected: [String] = [], extraRoots: [String] = []) -> PathGuard {
+        PathGuard(home: home, protectedPaths: defaultLocked(home: home.path) + userProtected,
+                  personalPaths: defaultPersonal(home: home.path), extraRoots: extraRoots)
     }
 
     // MARK: - Checks
@@ -139,8 +169,10 @@ public struct PathGuard: Sendable {
     /// Checks a file or folder the person picked (an app, a large file, a duplicate) right
     /// before it goes to the Trash. It must be strictly inside home or an extra root, with no
     /// symlink anywhere below that root, and clear of every protected folder.
+    /// - Parameter allowPersonal: a file the person ticked (large file, duplicate) may sit inside
+    ///   a personal folder. Locked folders are refused either way.
     @discardableResult
-    public func checkTarget(_ path: String) throws -> String {
+    public func checkTarget(_ path: String, allowPersonal: Bool = false) throws -> String {
         guard path.hasPrefix("/") else { throw Refusal.notAbsolute }
         guard !path.contains("..") else { throw Refusal.dotComponents }
         guard let p = PathGuard.normalize(path) else { throw Refusal.dotComponents }
@@ -151,7 +183,7 @@ public struct PathGuard: Sendable {
             throw extraRoots.isEmpty ? Refusal.outsideHome : Refusal.outsideAllowedRoots
         }
         try refuseSymlinks(from: root, to: p)
-        try refuseProtected(p)
+        try refuseProtected(p, allowPersonal: allowPersonal)
         if let r = PathGuard.resolve(p), r.lowercased() != p.lowercased() { throw Refusal.symlink(p) }
         return p
     }
@@ -184,11 +216,22 @@ public struct PathGuard: Sendable {
         }
     }
 
-    private func refuseProtected(_ p: String) throws {
+    private func refuseProtected(_ p: String, allowPersonal: Bool = false) throws {
         for q in protected {
             if q.lowercased() == p.lowercased() || PathGuard.isInside(p, q) { throw Refusal.insideProtected(q) }
             if PathGuard.isInside(q, p) { throw Refusal.containsProtected(q) }
         }
+        for q in personal {
+            if q.lowercased() == p.lowercased() || (!allowPersonal && PathGuard.isInside(p, q)) {
+                throw Refusal.insideProtected(q)
+            }
+            if PathGuard.isInside(q, p) { throw Refusal.containsProtected(q) }
+        }
+    }
+
+    /// True when `p` is inside a personal folder (and so needs `allowPersonal`).
+    public func isInsidePersonal(_ p: String) -> Bool {
+        personal.contains { PathGuard.isInside(p, $0) }
     }
 
     /// `a` is strictly inside `b` (case-insensitive).

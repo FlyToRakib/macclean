@@ -52,6 +52,7 @@ public struct TrashTarget: Identifiable, Sendable, Hashable {
 /// - **Trash only.** There is no permanent option.
 /// - Every target is re-checked right before it moves: path guard (`checkTarget`), unchanged
 ///   since the scan, owner not running, and not inside another target of the same run.
+/// - Only large files and duplicates may come from inside a personal folder (Documents...).
 /// - Never `allowlist` items: those go through `Cleaner`.
 public struct TrashAction: Sendable {
     public let pathGuard: PathGuard
@@ -88,7 +89,7 @@ public struct TrashAction: Sendable {
                 continue
             }
             let path: String
-            do { path = try pathGuard.checkTarget(t.path) } catch {
+            do { path = try pathGuard.checkTarget(t.path, allowPersonal: t.source.mayBeInPersonalFolder) } catch {
                 result.skipped = "\(error)"
                 continue
             }

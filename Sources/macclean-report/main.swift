@@ -4,18 +4,59 @@ import Foundation
 import MacCleanCore
 
 let homeURL = FileManager.default.homeDirectoryForCurrentUser
-let guardrail = PathGuard(home: homeURL, protectedPaths: PathGuard.defaultProtected(home: homeURL.path))
+let guardrail = PathGuard.standard(home: homeURL)
 let scanner = Scanner(pathGuard: guardrail)
 func f(_ b: Int64) -> String { let t = Format.scriptStyle(b); return String(repeating: " ", count: max(0, 7 - t.count)) + t }
 
 let sem = DispatchSemaphore(value: 0)
 
+// `macclean-report --apple`: Apple's own data and how to reduce it. Read-only.
+if CommandLine.arguments.contains("--apple") {
+    Task {
+        let guides = AppleData.guides(home: guardrail.home)
+        let purgeable = DiskSpace.forVolume(of: guardrail.home)?.purgeable ?? 0
+        let m = await AppleData.measureAll(guides, purgeable: purgeable)
+        for g in guides {
+            guard let x = m[g.kind] else { continue }
+            let size = x.found ? f(x.bytes) + (x.complete ? " " : "+") : "      -"
+            print("  \(size)  \(g.title)\(x.detail.map { " (\($0))" } ?? "")\(x.found ? "" : " [not on this Mac\(g.needsFullDiskAccess ? " or needs Full Disk Access" : "")]")")
+        }
+        sem.signal()
+    }
+    sem.wait()
+    exit(0)
+}
+
+// `macclean-report --files`: large files and duplicates in home. Read-only.
+if CommandLine.arguments.contains("--files") {
+    Task {
+        let start = Date()
+        let scan = await FileScan.scan(pathGuard: guardrail)
+        print("Files of 1 MB or more: \(scan.files.count) in \(String(format: "%.1f", Date().timeIntervalSince(start))) s\(scan.complete ? "" : " (some folders unreadable)")")
+        let large = LargeFiles.find(in: scan.files, minBytes: 100 * 1024 * 1024, pathGuard: guardrail)
+        print("\nLarge files (100 MB+): \(large.count)")
+        for l in large.prefix(15) {
+            print("  \(f(l.file.allocated))  \(l.file.kind.rawValue)\(l.isUnused(days: 90) ? " [unused]" : "")\(l.inPersonalFolder ? " [personal]" : "")  \(Format.tilde(l.file.path))")
+        }
+        let t = Date()
+        let dups = await DuplicateFinder.find(in: scan.files)
+        let total = dups.reduce(Int64(0)) { $0 + $1.reclaimable }
+        print("\nDuplicate groups: \(dups.count), \(Format.bytes(total)) in extra copies (\(String(format: "%.1f", Date().timeIntervalSince(t))) s)")
+        for g in dups.prefix(10) {
+            print("  \(f(g.reclaimable))  \(g.copies.count) copies of \(g.suggestedKeeper.file.name)")
+            for c in g.copies { print("          \(c.id == g.suggestedKeeper.id ? "keep" : "    ")  \(f(c.privateBytes)) private  \(Format.tilde(c.file.path))") }
+        }
+        sem.signal()
+    }
+    sem.wait()
+    exit(0)
+}
+
 // `macclean-report --apps`: installed apps, what MacClean would refuse, and leftovers.
 if CommandLine.arguments.contains("--apps") {
     Task {
         let home = guardrail.home
-        let appsGuard = PathGuard(home: homeURL, protectedPaths: PathGuard.defaultProtected(home: home),
-                                  extraRoots: PathGuard.applicationRoots)
+        let appsGuard = PathGuard.standard(home: homeURL, extraRoots: PathGuard.applicationRoots)
         let apps = await AppInventory.scan(roots: AppInventory.defaultRoots(home: home))
         let running = RunningApps()
         print("Apps (\(apps.count)):")

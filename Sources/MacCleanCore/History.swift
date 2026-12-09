@@ -13,6 +13,9 @@ public enum ItemSource: String, Codable, Sendable, Hashable {
     /// Data left behind by an app that is no longer installed.
     case leftover
     case loginItem
+
+    /// Files the person ticks one by one, which may come from inside a personal folder.
+    public var mayBeInPersonalFolder: Bool { self == .largeFile || self == .duplicate }
 }
 
 /// One cleanup, as written to the deletion log.

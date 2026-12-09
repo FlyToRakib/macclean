@@ -10,6 +10,7 @@ struct AppsView: View {
     @State private var sort: Sort = .size
     @State private var search = ""
     @State private var selected: InstalledApp?
+    @State private var unusedOnly = false
 
     enum Tab: Hashable { case installed, leftovers }
     enum Sort: String, CaseIterable, Identifiable {
@@ -70,9 +71,10 @@ struct AppsView: View {
 
     private var visibleApps: [InstalledApp] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        let list = q.isEmpty ? model.apps : model.apps.filter {
+        var list = q.isEmpty ? model.apps : model.apps.filter {
             $0.name.lowercased().contains(q) || ($0.bundleID?.lowercased().contains(q) ?? false)
         }
+        if unusedOnly { list = list.filter { LastUsedText.isStale($0.lastUsed) } }
         switch sort {
         case .size: return list.sorted { $0.bytes > $1.bytes }
         case .name: return list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -87,6 +89,8 @@ struct AppsView: View {
             TextField("Search apps", text: $search)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 260)
+            Toggle("Not opened in 90 days", isOn: $unusedOnly)
+                .help("Apps Spotlight saw last opened more than 90 days ago. Apps it has no date for are hidden.")
             Spacer()
             Picker("Sort by", selection: $sort) {
                 ForEach(Sort.allCases) { Text($0.rawValue).tag($0) }

@@ -24,8 +24,11 @@ struct ContentView: View {
             Group {
                 switch section ?? .cleanUp {
                 case .storageMap: StorageMapView()
+                case .appleData: AppleDataView()
                 case .cleanUp: cleanUp
                 case .applications: AppsView()
+                case .largeFiles: LargeFilesView()
+                case .duplicates: DuplicatesView()
                 case .history: HistoryView()
                 }
             }
@@ -75,7 +78,7 @@ struct ContentView: View {
 /// The sidebar's sections. Later phases add cases (Storage Map, Applications...) and list them
 /// in `available(in:)` once they ship, so the sidebar never shows an empty screen.
 enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
-    case storageMap, cleanUp, applications, history
+    case storageMap, appleData, cleanUp, applications, largeFiles, duplicates, history
 
     enum Group { case storage, clean, activity }
 
@@ -84,8 +87,11 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
     var title: String {
         switch self {
         case .storageMap: return "Storage Map"
+        case .appleData: return "Apple Data"
         case .cleanUp: return "Clean Up"
         case .applications: return "Applications"
+        case .largeFiles: return "Large Files"
+        case .duplicates: return "Duplicates"
         case .history: return "History"
         }
     }
@@ -93,16 +99,19 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
     var symbol: String {
         switch self {
         case .storageMap: return "chart.pie"
+        case .appleData: return "apple.logo"
         case .cleanUp: return "sparkles"
         case .applications: return "square.grid.2x2"
+        case .largeFiles: return "doc.richtext"
+        case .duplicates: return "doc.on.doc"
         case .history: return "clock.arrow.circlepath"
         }
     }
 
     var group: Group {
         switch self {
-        case .storageMap: return .storage
-        case .cleanUp, .applications: return .clean
+        case .storageMap, .appleData: return .storage
+        case .cleanUp, .applications, .largeFiles, .duplicates: return .clean
         case .history: return .activity
         }
     }

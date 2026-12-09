@@ -14,16 +14,26 @@ folders and running-app checks, plus a Trash-first cleanup you can undo.
 Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
 
 ```bash
-swift test                    # 88 tests: path guard, allowlist, cleaner, trash action, storage map, apps, history
+swift test                    # 110 tests: path guard, allowlist, cleaner, trash action, storage map, apps, large files, duplicates, Apple data, history
 scripts/build-app.sh          # builds build/MacClean.app, ad-hoc signed, Hardened Runtime
 open build/MacClean.app
 .build/debug/macclean-report  # read-only text report, same layout as `mac-clean`
 .build/debug/macclean-report --storage  # read-only storage map summary (categories, biggest folders)
 .build/debug/macclean-report --apps     # read-only: apps, their data, why any can't be removed, leftovers
+.build/debug/macclean-report --files    # read-only: large files and duplicate groups in your home folder
+.build/debug/macclean-report --apple    # read-only: Apple's own data (Photos, Messages, backups...) and its size
 swift scripts/make-icon.swift # regenerates Resources/AppIcon.icns
 ```
 
 `UNIVERSAL=1 scripts/build-app.sh` builds for both Apple silicon and Intel.
+
+With only the Command Line Tools for macOS 27, `@State` and `@Test` can fail with "plugin for
+module 'SwiftUIMacros' (or 'TestingMacros') not found": the tools ship no SwiftUI macro plugin.
+`scripts/build-app.sh` picks the newest older SDK on its own. For tests, run:
+
+```bash
+SDKROOT=$(xcode-select -p)/SDKs/MacOSX26.sdk swift test -Xswiftc -load-plugin-library -Xswiftc $(xcode-select -p)/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib
+```
 
 Layout:
 
@@ -80,6 +90,39 @@ saved state, scripts, web data, preferences). MacClean skips Apple's, anything m
 for, helpers of installed apps, and anything from the same developer as an installed app (they
 share updaters). They are guesses, so nothing is ticked.
 
+## Apple data
+
+Sidebar → Apple Data measures data that belongs to Apple's apps and features: Photos libraries,
+Messages, Mail, Music/TV/Podcasts downloads, iCloud Drive files kept on this Mac, iPhone and iPad
+backups, Xcode simulators, GarageBand and Logic sounds, wallpaper and screen saver videos, and
+Time Machine local snapshots. Deleting these by hand can break the apps, so MacClean never touches
+them. Each card shows the size, the steps to reduce it the Apple way, and a button that opens the
+right app or System Settings pane (apps that aren't installed get no button). Messages, Mail and
+device backups need Full Disk Access to measure.
+
+## Large files and duplicates
+
+Sidebar → Large Files and Duplicates share one read-only walk of your home folder that collects
+files of 1 MB or more. It skips `~/Library` (app data), the Trash, hidden folders, project
+dependencies (`node_modules`, `Pods`, `site-packages`), the inside of apps and other packages, and
+locked folders. Virtual machines (`.utm`, `.pvm`, `.vmwarevm`), `.sparsebundle` and `.xcarchive`
+are listed as one item.
+
+**Large Files** lists files of 50 MB to 1 GB or more, with their kind (video, disk image,
+installer, archive...), filters by kind and "not used in 90 days" (the later of when Spotlight
+saw it opened and when it was modified). Nothing is ticked.
+
+**Duplicates** are matched by contents, not by name: same size, then the same first and last
+64 KB, then the same full SHA-256, read 1 MB at a time. Hard links are left out (removing one
+frees nothing). Savings use APFS's private size per file, so a clone, which shares its space with
+the original, isn't counted as space you'd get back. You can never tick every copy of a file, and
+right before anything moves MacClean checks that a copy that stays is still the file it scanned.
+"Select Extra Copies" ticks every copy but the one marked Keep: outside Downloads, then the oldest.
+
+Both move the files you tick to the Trash, after a confirmation, and History can put them back.
+
+Applications also has a "Not opened in 90 days" filter for apps you no longer use.
+
 ## Safety model
 
 1. **Fixed allowlist only.** `Allowlist.items` in `MacCleanCore/Allowlist.swift` is the complete
@@ -106,10 +149,14 @@ share updaters). They are guesses, so nothing is ticked.
      with `realpath` first);
    - symlinks anywhere along the path (each component is `lstat`ed), and any path whose resolved
      form differs from the one given. Symlinks found inside a cache are left alone, never followed;
-   - anything that equals, sits inside, or **contains** a protected folder: Documents, Desktop,
-     Pictures, Movies, Music, Downloads, iCloud Drive, `~/Library/CloudStorage`,
-     `~/Library/Keychains`, `~/.ssh`, `~/.cache/node/corepack`, plus folders you add in
-     Settings → Protected folders. Comparisons are case-insensitive, like APFS.
+   - anything that equals, sits inside, or **contains** a locked folder: iCloud Drive,
+     `~/Library/CloudStorage`, `~/Library/Keychains`, `~/.ssh`, `~/.cache/node/corepack`, plus
+     folders you add in Settings → Locked folders;
+   - the same for the personal folders (Documents, Desktop, Pictures, Movies, Music, Downloads),
+     with one exception: a large file or duplicate you tick may come from inside one. The folder
+     itself, anything containing it, and everything the cache cleaner, app uninstaller and
+     leftovers do stay refused there. Locked and your own folders win over personal ones.
+   Comparisons are case-insensitive, like APFS.
 3. **In-use check.** An item is skipped while its owning app runs. The app checks
    `NSWorkspace.runningApplications` plus the command lines of your own processes (like
    `pgrep -f`), re-checked live while the window is open and again right before cleaning.

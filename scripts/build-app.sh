@@ -14,6 +14,20 @@ BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 APP="build/MacClean.app"
 
+# The Command Line Tools ship no SwiftUI macro plugin, which the macOS 27 SDK's SwiftUI needs
+# (`@State` fails to expand). Without Xcode, build against an older SDK that still has one.
+if [ -z "${SDKROOT:-}" ] && [[ "$(xcode-select -p)" == *CommandLineTools* ]]; then
+  CLT_SDKS="$(xcode-select -p)/SDKs"
+  if [ ! -e "$(xcode-select -p)/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib" ] \
+     && [[ "$(xcrun --show-sdk-version)" != 2[0-6].* ]]; then
+    OLDER="$(ls -d "$CLT_SDKS"/MacOSX2[0-6].*.sdk 2>/dev/null | sort -V | tail -1 || true)"
+    if [ -n "$OLDER" ]; then
+      echo "Building against $(basename "$OLDER") (no SwiftUI macro plugin in the Command Line Tools)"
+      export SDKROOT="$OLDER"
+    fi
+  fi
+fi
+
 if [ "${UNIVERSAL:-0}" = 1 ]; then
   swift build -c release --arch arm64
   swift build -c release --arch x86_64

@@ -32,6 +32,22 @@ final class AppModel {
     private(set) var appRefusals: [String: AppRemoval.Refusal] = [:]
     var leftovers: [LeftoverGroup] = []
 
+    // Large files and duplicates (one shared walk of home)
+    private(set) var fileScan: FileScanResult?
+    var fileScanning = false
+    var fileScanCount = 0
+    private(set) var largeFiles: [LargeFile] = []
+    var largeThreshold: Int64 = LargeFiles.thresholds[1] { didSet { if oldValue != largeThreshold { refreshLargeFiles() } } }
+    private(set) var duplicates: [DuplicateGroup] = []
+    var duplicatesLoading = false
+    var duplicateHashed: Int64 = 0
+    private var fileTask: Task<Void, Never>?
+
+    // Apple data guides (measured only, never deleted)
+    private(set) var appleGuides: [AppleDataGuide] = []
+    private(set) var appleMeasurements: [AppleDataGuide.Kind: AppleDataMeasurement] = [:]
+    var appleLoading = false
+
     // Access, history, results
     var fullDiskAccess: FullDiskAccess.Status = .unknown
     var history: [CleanRun] = []
@@ -55,9 +71,8 @@ final class AppModel {
         permanentDelete = UserDefaults.standard.bool(forKey: "permanentDelete")
         let extra = UserDefaults.standard.stringArray(forKey: "userProtectedFolders") ?? []
         userProtected = extra
-        pathGuard = PathGuard(home: FileManager.default.homeDirectoryForCurrentUser,
-                              protectedPaths: PathGuard.defaultProtected(home: FileManager.default.homeDirectoryForCurrentUser.path) + extra,
-                              extraRoots: PathGuard.applicationRoots)
+        pathGuard = PathGuard.standard(home: FileManager.default.homeDirectoryForCurrentUser,
+                                       userProtected: extra, extraRoots: PathGuard.applicationRoots)
         history = historyStore.load()
         let cache = storageCache
         Task {
@@ -88,13 +103,14 @@ final class AppModel {
         }
     }
 
-    var defaultProtected: [String] { PathGuard.defaultProtected(home: home) }
+    var defaultPersonal: [String] { PathGuard.defaultPersonal(home: home) }
+    var defaultLocked: [String] { PathGuard.defaultLocked(home: home) }
 
     private func rebuildGuard() {
         // /Applications is reachable only by user-picked removals (apps) and Put Back; the
         // allowlist cleaner stays inside home whatever the roots are.
-        pathGuard = PathGuard(home: URL(fileURLWithPath: home), protectedPaths: defaultProtected + userProtected,
-                              extraRoots: PathGuard.applicationRoots)
+        pathGuard = PathGuard.standard(home: URL(fileURLWithPath: home), userProtected: userProtected,
+                                       extraRoots: PathGuard.applicationRoots)
     }
 
     // MARK: - Derived
@@ -227,16 +243,122 @@ final class AppModel {
         }.value
     }
 
-    /// Moves user-picked items to the Trash, logs the run and rescans. Returns the run.
+    /// Moves user-picked items to the Trash, logs the run and refreshes what it changed.
     func moveToTrash(_ targets: [TrashTarget]) async -> CleanRun {
         let action = TrashAction(pathGuard: pathGuard)
         let run = await Task.detached(priority: .userInitiated) { action.run(targets) }.value
         try? historyStore.save(run)
         history = historyStore.load()
         refreshDisk()
-        appsScanned = false
-        scanApps()
+        if targets.contains(where: { $0.source == .app || $0.source == .leftover }) {
+            appsScanned = false
+            scanApps()
+        }
+        let moved = Set(run.items.flatMap(\.entries).map(\.original))
+        if !moved.isEmpty { forgetFiles(moved) }
         return run
+    }
+
+    // MARK: - Apple data (read-only)
+
+    /// Measures Apple's own data (Photos, Messages, backups...). Changes nothing.
+    func measureAppleData() {
+        guard !appleLoading else { return }
+        appleLoading = true
+        refreshDisk()
+        let guides = AppleData.guides(home: home)
+        appleGuides = guides
+        let purgeable = disk?.purgeable ?? 0
+        Task {
+            appleMeasurements = await Task.detached(priority: .userInitiated) {
+                await AppleData.measureAll(guides, purgeable: purgeable)
+            }.value
+            appleLoading = false
+        }
+    }
+
+    func isInstalled(_ bundleID: String) -> Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil
+    }
+
+    /// Opens the Apple app or settings pane a guide points to.
+    func perform(_ action: AppleDataGuide.Action) {
+        switch action {
+        case .openApp(let id, _):
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        case .openSettings(let s, _):
+            // Fall back to Storage settings if this macOS doesn't know the pane.
+            if let url = URL(string: s), NSWorkspace.shared.open(url) { return }
+            openStorageSettings()
+        case .reveal(let path, _):
+            reveal(path)
+        }
+    }
+
+    // MARK: - Large files and duplicates (read-only until the person moves something)
+
+    /// Walks home once for files of 1 MB or more, then lists large files and looks for duplicates.
+    func scanFiles() {
+        guard !fileScanning else { return }
+        fileScanning = true
+        fileScanCount = 0
+        duplicates = []
+        let g = pathGuard
+        let work = Task.detached(priority: .userInitiated) {
+            await FileScan.scan(pathGuard: g) { n in
+                Task { @MainActor [weak self] in if let self, self.fileScanning { self.fileScanCount = max(self.fileScanCount, n) } }
+            }
+        }
+        fileTask = Task {
+            let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            fileScanning = false
+            guard !Task.isCancelled else { fileTask = nil; return }
+            fileScan = result
+            refreshLargeFiles()
+            await findDuplicates(in: result.files)
+            fileTask = nil
+        }
+    }
+
+    func cancelFileScan() {
+        fileTask?.cancel()
+        fileScanning = false
+        duplicatesLoading = false
+    }
+
+    func refreshLargeFiles() {
+        guard let files = fileScan?.files else { return }
+        let min = largeThreshold, g = pathGuard
+        Task {
+            largeFiles = await Task.detached(priority: .userInitiated) {
+                LargeFiles.find(in: files, minBytes: min, pathGuard: g)
+            }.value
+        }
+    }
+
+    private func findDuplicates(in files: [ScannedFile]) async {
+        duplicatesLoading = true
+        duplicateHashed = 0
+        let work = Task.detached(priority: .utility) {
+            await DuplicateFinder.find(in: files) { n in
+                Task { @MainActor [weak self] in self?.duplicateHashed = max(self?.duplicateHashed ?? 0, n) }
+            }
+        }
+        let groups = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        if !Task.isCancelled { duplicates = groups }
+        duplicatesLoading = false
+    }
+
+    /// Drops files that were moved to the Trash from the lists, without walking home again.
+    private func forgetFiles(_ moved: Set<String>) {
+        guard let scan = fileScan else { return }
+        fileScan = FileScanResult(files: scan.files.filter { !moved.contains($0.path) }, complete: scan.complete, date: scan.date)
+        largeFiles.removeAll { moved.contains($0.file.path) }
+        duplicates = duplicates.compactMap { g in
+            let left = g.copies.filter { !moved.contains($0.file.path) }
+            return left.count > 1 ? DuplicateGroup(id: g.id, size: g.size, copies: DuplicateFinder.keeperFirst(left)) : nil
+        }
     }
 
     func toggle(_ id: String) {

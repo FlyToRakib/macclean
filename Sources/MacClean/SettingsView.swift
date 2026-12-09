@@ -23,7 +23,18 @@ struct SettingsView: View {
             } header: { Text("Cleaning") }
 
             Section {
-                ForEach(model.defaultProtected, id: \.self) { p in
+                ForEach(model.defaultPersonal, id: \.self) { p in
+                    Label(Format.tilde(p), systemImage: "person.crop.square").foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Personal folders")
+            } footer: {
+                Text("The cache cleaner never touches these. In Large Files and Duplicates you can move a file you tick from inside them to the Trash, after a confirmation, and put it back from History.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                ForEach(model.defaultLocked, id: \.self) { p in
                     Label(Format.tilde(p), systemImage: "lock.fill").foregroundStyle(.secondary)
                 }
                 ForEach(model.userProtected, id: \.self) { p in
@@ -37,7 +48,7 @@ struct SettingsView: View {
                 }
                 Button("Protect a Folder…") { model.addProtectedFolder() }
             } header: {
-                Text("Protected folders")
+                Text("Locked folders")
             } footer: {
                 Text("MacClean never touches these folders, anything inside them, or any folder that contains one. Add your projects folder here.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -59,7 +70,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 600)
+        .frame(width: 520, height: 680)
         .alert("Delete permanently?", isPresented: $confirmPermanent) {
             Button("Cancel", role: .cancel) {}
             Button("Turn On", role: .destructive) { model.permanentDelete = true }

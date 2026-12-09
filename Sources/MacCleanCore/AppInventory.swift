@@ -106,8 +106,5 @@ public enum AppInventory {
         return (team, apple)
     }
 
-    static func lastUsed(_ path: String) -> Date? {
-        guard let item = MDItemCreate(nil, path as CFString) else { return nil }
-        return MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
-    }
+    static func lastUsed(_ path: String) -> Date? { Spotlight.lastUsed(path) }
 }

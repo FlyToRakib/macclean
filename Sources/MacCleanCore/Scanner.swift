@@ -181,7 +181,7 @@ public struct Scanner: Sendable {
     }
 
     /// Number of Time Machine local snapshots (read-only `tmutil listlocalsnapshots /`).
-    static func localSnapshotCount() -> Int {
+    public static func localSnapshotCount() -> Int {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/tmutil")
         p.arguments = ["listlocalsnapshots", "/"]

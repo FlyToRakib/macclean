@@ -128,7 +128,10 @@ unless Full Disk Access is on. Onboarding explains this (Phase 6).
 Tests: inventory and footprint matching on a fake home and a fake `/Applications`, every
 refusal rule, Group Container sharing, restore of an app.
 
-## Phase 3: Large and old files, unused apps, duplicates
+## Phase 3: Large and old files, unused apps, duplicates (done)
+
+Shipped: one read-only walk of home feeding Large Files (size, kind, "not used in 90 days") and Duplicates (size → both ends → full SHA-256, APFS private-size savings, keep-one rule re-checked before moving), plus an unused-app filter. Protected folders are now split: personal folders (Documents, Desktop, Downloads...) allow files you tick one by one, locked folders (iCloud Drive, cloud storage, Keychains, `.ssh`, your own) never. Not done: the Spotlight fast path (the walk skips `~/Library`, so it is quick) and `Install macOS*.app`, which lives in `/Applications` and is handled by the Applications screen.
+
 
 **Large and old files:**
 - Builds on the existing walk in `Scanner.scanReview`.
@@ -152,7 +155,10 @@ refusal rule, Group Container sharing, restore of an app.
 
 Tests: hashing stages, clone handling, keep-one rule, files changed between scan and delete.
 
-## Phase 4: Apple data guides (no deleting)
+## Phase 4: Apple data guides (no deleting) (done)
+
+Shipped as planned, plus wallpaper and screen saver videos (`com.apple.idleassetsd`). `xcrun simctl delete unavailable` is listed as a Terminal step rather than a button, so this phase deletes nothing; it needs Xcode, which this build machine doesn't have. Time Machine snapshots are counted with the purgeable space macOS reports. Still to check by hand: the Wallpaper settings link (`com.apple.Wallpaper-Settings.extension`). The app buttons open apps by bundle ID and are hidden when the app isn't installed.
+
 
 Cards with a size and a button that opens the right Apple screen or app:
 
