@@ -221,19 +221,23 @@ Shipped: the menu bar item, the low-space alert (alerts once, re-arms 2 GB above
   - an empty state and an error state for every screen;
   - text kept ready for translation (String Catalog).
 
-## Phase 7: Distribution
+## Phase 7: Distribution (ready, waiting for a Developer ID)
 
-- **Developer ID signing** (needs a paid Apple Developer account) and notarization. The
-  `scripts/notarize.sh` script already exists.
-- **DMG** with a background and an Applications link; the DMG itself is signed and notarized
-  too.
-- **Auto-updates with Sparkle 2** (signed appcast). This is the app's first network use: off by
-  default, or a single check you can see. The README's "No network" line changes to say exactly
-  what is contacted.
-- **Privacy:** no analytics and no crash upload. The privacy policy is the README's safety
-  section.
-- **Release checklist:** `swift test`, a universal build, a manual test pass on macOS 14 and on
-  the current version, then notarize, staple and publish.
+- **Release script:** `scripts/release.sh` runs the tests, builds a universal app, notarizes
+  and staples it, makes a DMG with an Applications link, signs, notarizes and staples the DMG,
+  and writes a SHA-256. Tried ad-hoc: universal (the Intel half runs under Rosetta), the DMG
+  mounts with the app and the link, and the checksum matches. The notarization steps run only
+  with a Developer ID, so they haven't run yet.
+- **Developer ID and notarization:** waiting for a paid Apple Developer account. Then it's one
+  command (see README, "Distributing to other people").
+- **No auto-updates.** Decided: MacClean stays fully offline, so no Sparkle. New versions come
+  from GitHub Releases.
+- **Privacy:** no analytics, no crash upload, no network. The privacy policy is the README's
+  safety section.
+- **Release checklist:** in the README. A manual pass on macOS 14 is still to do (needs a
+  macOS 14 Mac or virtual machine).
+- **DMG background:** left out. A custom background needs Finder scripting to lay out, which
+  this build setup avoids; the DMG shows the app next to the Applications link.
 
 ---
 
@@ -250,13 +254,11 @@ Shipped: the menu bar item, the low-space alert (alerts once, re-arms 2 GB above
 | 6 Menu bar and polish | Medium | any |
 | 7 Distribution | Small (plus Apple account) | any |
 
-## Decisions needed from you
+## Decisions
 
-1. **Protected folders and files you pick:** may you send a large file or a duplicate from
-   Documents or Downloads to the Trash yourself? The proposal: yes for the default protected
-   folders, but never for iCloud, CloudStorage, Keychains, `.ssh` or folders you add in
-   Settings.
-2. **Network for updates:** is it OK to add Sparkle (opt-in) in Phase 7?
-3. **Scheduled cleaning:** include it in Phase 6 (opt-in) or leave it out?
-4. **Developer ID:** do you have, or plan to get, a paid Apple Developer account?
+1. **Protected folders and files you pick:** decided, yes for files you tick in Large Files and
+   Duplicates; never for iCloud, CloudStorage, Keychains, `.ssh` or folders you lock.
+2. **Network for updates:** decided, no updater; MacClean stays offline.
+3. **Scheduled cleaning:** decided, included in Phase 6, off by default.
+4. **Developer ID:** not yet; the release script is ready for it.
 5. **Minimum macOS:** keep macOS 14?

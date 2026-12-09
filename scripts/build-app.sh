@@ -14,29 +14,17 @@ BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 APP="build/MacClean.app"
 
-# The Command Line Tools ship no SwiftUI macro plugin, which the macOS 27 SDK's SwiftUI needs
-# (`@State` fails to expand). Without Xcode, build against an older SDK that still has one.
-if [ -z "${SDKROOT:-}" ] && [[ "$(xcode-select -p)" == *CommandLineTools* ]]; then
-  CLT_SDKS="$(xcode-select -p)/SDKs"
-  if [ ! -e "$(xcode-select -p)/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib" ] \
-     && [[ "$(xcrun --show-sdk-version)" != 2[0-6].* ]]; then
-    OLDER="$(ls -d "$CLT_SDKS"/MacOSX2[0-6].*.sdk 2>/dev/null | sort -V | tail -1 || true)"
-    if [ -n "$OLDER" ]; then
-      echo "Building against $(basename "$OLDER") (no SwiftUI macro plugin in the Command Line Tools)"
-      export SDKROOT="$OLDER"
-    fi
-  fi
-fi
+source scripts/toolchain.sh
 
+ARCHS=()
+[ "${UNIVERSAL:-0}" = 1 ] && ARCHS=(--arch arm64 --arch x86_64)
+# One build for every architecture: separate builds can share an output folder and overwrite
+# each other.
+swift build -c release ${ARCHS[@]+"${ARCHS[@]}"}
+BIN="$(swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/MacClean"
 if [ "${UNIVERSAL:-0}" = 1 ]; then
-  swift build -c release --arch arm64
-  swift build -c release --arch x86_64
-  BIN="build/MacClean-universal"
-  mkdir -p build
-  lipo -create -output "$BIN" .build/arm64-apple-macosx/release/MacClean .build/x86_64-apple-macosx/release/MacClean
-else
-  swift build -c release
-  BIN="$(swift build -c release --show-bin-path)/MacClean"
+  [ "$(lipo -archs "$BIN")" = "x86_64 arm64" ] || [ "$(lipo -archs "$BIN")" = "arm64 x86_64" ] \
+    || { echo "Expected a universal binary, got: $(lipo -archs "$BIN")"; exit 1; }
 fi
 
 rm -rf "$APP"

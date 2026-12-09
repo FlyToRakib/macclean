@@ -14,7 +14,7 @@ folders and running-app checks, plus a Trash-first cleanup you can undo.
 Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
 
 ```bash
-swift test                    # 121 tests: path guard, allowlist, cleaner, trash action, storage map, apps, large files, duplicates, Apple data, login items, alerts, history
+scripts/test.sh               # 121 tests: path guard, allowlist, cleaner, trash action, storage map, apps, large files, duplicates, Apple data, login items, alerts, history
 scripts/build-app.sh          # builds build/MacClean.app, ad-hoc signed, Hardened Runtime
 open build/MacClean.app
 .build/debug/macclean-report  # read-only text report, same layout as `mac-clean`
@@ -30,11 +30,8 @@ swift scripts/make-icon.swift # regenerates Resources/AppIcon.icns
 
 With only the Command Line Tools for macOS 27, `@State` and `@Test` can fail with "plugin for
 module 'SwiftUIMacros' (or 'TestingMacros') not found": the tools ship no SwiftUI macro plugin.
-`scripts/build-app.sh` picks the newest older SDK on its own. For tests, run:
-
-```bash
-SDKROOT=$(xcode-select -p)/SDKs/MacOSX26.sdk swift test -Xswiftc -load-plugin-library -Xswiftc $(xcode-select -p)/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib
-```
+`scripts/test.sh` and `scripts/build-app.sh` work around it (see `scripts/toolchain.sh`): they
+build against the newest older SDK and load the testing plugin by path.
 
 Layout:
 
@@ -254,21 +251,37 @@ and **notarized** by Apple.
 1. In Xcode (Settings → Accounts → Manage Certificates) or on developer.apple.com, create a
    **Developer ID Application** certificate and install it in your login keychain.
    `security find-identity -v -p codesigning` shows its exact name.
-2. Build and sign with the Hardened Runtime and a secure timestamp:
-   ```bash
-   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" UNIVERSAL=1 scripts/build-app.sh
-   ```
-3. Store notary credentials once (use an app-specific password from appleid.apple.com):
+2. Store notary credentials once (use an app-specific password from appleid.apple.com):
    ```bash
    xcrun notarytool store-credentials macclean --apple-id you@example.com --team-id TEAMID
    ```
-4. Notarize, staple, and zip:
+3. Make the release:
    ```bash
-   scripts/notarize.sh
+   VERSION=1.0.0 SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/release.sh
    ```
-   This submits the app, waits for Apple, staples the ticket so it opens offline, checks it with
-   `spctl`, and leaves `build/MacClean-<version>.zip` to share. A DMG works the same way (sign
-   and notarize the DMG too).
+   It runs the tests, builds a universal app (Apple silicon and Intel) with the Hardened
+   Runtime, notarizes and staples the app, puts it in a DMG next to an Applications link,
+   signs, notarizes and staples the DMG, and writes `build/MacClean-<version>.dmg` and its
+   SHA-256. It refuses to run with uncommitted changes, so a release always matches a commit.
+4. Publish it yourself: tag the commit (`git tag v1.0.0 && git push --tags`), create a GitHub
+   release for the tag, and attach the DMG and its `.sha256` file.
+
+`scripts/notarize.sh <file>` notarizes a single `.app` or `.dmg` if you need it on its own.
+
+### Release checklist
+
+- [ ] `scripts/test.sh` passes.
+- [ ] Try the release build on the oldest supported macOS (14) and on the current one: first
+  launch and welcome, a cache scan and clean to the Trash, Put Back, Storage Map, Large Files,
+  Login Items, the menu bar item, and Full Disk Access on and off.
+- [ ] `scripts/release.sh` with your Developer ID finishes without errors.
+- [ ] Open the downloaded DMG on another Mac (or another user account): no Gatekeeper warning.
+- [ ] Tag, publish, and attach the DMG and checksum.
+
+### Updates
+
+MacClean has no auto-updater and makes no network connections, so it never checks for new
+versions. People download new versions from GitHub Releases themselves.
 
 `notarytool` and `stapler` ship with the Command Line Tools; Xcode isn't needed. The bundle
 identifier (`com.flytorakib.macclean`) lives in `Resources/Info.plist` and `AppInfo` in
@@ -277,7 +290,9 @@ identifier (`com.flytorakib.macclean`) lives in `Resources/Info.plist` and `AppI
 ### Without a paid account
 
 - **Your own Mac:** `scripts/build-app.sh` signs ad-hoc. It runs fine on the Mac that built it.
-- **Friends, technically comfortable:** send the zip; they right-click → Open (macOS 14), or on
+- **A test DMG:** `VERSION=1.0.0 scripts/release.sh` runs every step except Apple's, ad-hoc
+  signed.
+- **Friends, technically comfortable:** send the DMG; they right-click → Open (macOS 14), or on
   macOS 15 open it once, then allow it in System Settings → Privacy & Security → "Open Anyway".
   This trains people to bypass Gatekeeper, so it isn't suitable for a wide audience.
 - **Build from source:** others can clone the repo and run `scripts/build-app.sh` themselves.
