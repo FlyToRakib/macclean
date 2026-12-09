@@ -2,6 +2,7 @@ import AppKit
 import MacCleanCore
 import Observation
 import SwiftUI
+import UserNotifications
 
 @MainActor
 @Observable
@@ -66,6 +67,43 @@ final class AppModel {
         didSet { UserDefaults.standard.set(userProtected, forKey: "userProtectedFolders"); rebuildGuard() }
     }
 
+    // Menu bar and background checks (UserDefaults)
+    var showMenuBar: Bool = UserDefaults.standard.object(forKey: "showMenuBar") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showMenuBar, forKey: "showMenuBar") }
+    }
+    var lowSpaceAlert: Bool = UserDefaults.standard.bool(forKey: "lowSpaceAlert") {
+        didSet {
+            UserDefaults.standard.set(lowSpaceAlert, forKey: "lowSpaceAlert")
+            if lowSpaceAlert { requestNotifications(); lowSpace = LowSpaceMonitor(threshold: lowSpaceThreshold); backgroundCheck() }
+        }
+    }
+    var lowSpaceThreshold: Int64 = {
+        let v = UserDefaults.standard.object(forKey: "lowSpaceThreshold") as? Int64 ?? 0
+        return v > 0 ? v : LowSpaceMonitor.thresholds[1]
+    }() {
+        didSet {
+            UserDefaults.standard.set(lowSpaceThreshold, forKey: "lowSpaceThreshold")
+            lowSpace = LowSpaceMonitor(threshold: lowSpaceThreshold)
+            backgroundCheck()
+        }
+    }
+    var autoClean: Bool = UserDefaults.standard.bool(forKey: "autoClean") {
+        didSet {
+            UserDefaults.standard.set(autoClean, forKey: "autoClean")
+            if autoClean { requestNotifications() }
+        }
+    }
+    var autoCleanInterval: AutoClean.Interval = AutoClean.Interval(rawValue: UserDefaults.standard.string(forKey: "autoCleanInterval") ?? "") ?? .weekly {
+        didSet { UserDefaults.standard.set(autoCleanInterval.rawValue, forKey: "autoCleanInterval") }
+    }
+    var lastAutoClean: Date? = UserDefaults.standard.object(forKey: "lastAutoClean") as? Date {
+        didSet { UserDefaults.standard.set(lastAutoClean, forKey: "lastAutoClean") }
+    }
+    var showWelcome = !UserDefaults.standard.bool(forKey: "welcomed")
+    private var lowSpace = LowSpaceMonitor(threshold: LowSpaceMonitor.thresholds[1])
+    private var backgroundTimer: Timer?
+    private var autoCleaning = false
+
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let historyStore = HistoryStore(directory: HistoryStore.defaultDirectory())
     private(set) var pathGuard: PathGuard
@@ -105,6 +143,64 @@ final class AppModel {
         inUseTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshInUse() }
         }
+        // Free space only, every 5 minutes: cheap, and never a scan.
+        lowSpace = LowSpaceMonitor(threshold: lowSpaceThreshold)
+        backgroundTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.backgroundCheck() }
+        }
+        backgroundCheck()
+    }
+
+    // MARK: - Background checks (only while MacClean is open)
+
+    /// Refreshes free space, sends the low-space alert if it's due, and starts the automatic
+    /// clean if it's on and due.
+    func backgroundCheck() {
+        refreshDisk()
+        if lowSpaceAlert, let d = disk {
+            let free = LowSpaceMonitor.available(d)
+            if lowSpace.check(available: free) {
+                notify("Your Mac is running out of space",
+                       "\(Format.bytes(free)) available, below the \(Format.bytes(lowSpaceThreshold)) you set. Open MacClean to see what's using it.")
+            }
+        }
+        if autoClean, AutoClean.isDue(lastRun: lastAutoClean, interval: autoCleanInterval) { runAutoClean() }
+    }
+
+    /// Cleans the short auto-clean list to the Trash, skipping anything in use, and logs it.
+    private func runAutoClean() {
+        guard !autoCleaning, !isBusy else { return }
+        autoCleaning = true
+        let scanner = Scanner(pathGuard: pathGuard)
+        let cleaner = Cleaner(pathGuard: pathGuard)
+        Task {
+            let scans = await Task.detached(priority: .utility) { await scanner.scanSafeItems() }.value
+            let items = AutoClean.items(from: scans)
+            lastAutoClean = Date()
+            if !items.isEmpty {
+                let run = await Task.detached(priority: .utility) { cleaner.clean(items, method: .trash) }.value
+                try? historyStore.save(run)
+                history = historyStore.load()
+                refreshDisk()
+                let moved = run.items.filter { !$0.entries.isEmpty }.count
+                if moved > 0 {
+                    notify("MacClean cleaned \(Format.bytes(run.bytesRemoved)) of caches",
+                           "\(moved) cache\(moved == 1 ? "" : "s") moved to the Trash. You can put them back from History.")
+                }
+            }
+            autoCleaning = false
+        }
+    }
+
+    func requestNotifications() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    private func notify(_ title: String, _ body: String) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
 
     var defaultPersonal: [String] { PathGuard.defaultPersonal(home: home) }

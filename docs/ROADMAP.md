@@ -199,7 +199,10 @@ root can dump that list. So:
 Tests: plist parsing and mapping, the bootout command, refusing anything outside
 `~/Library/LaunchAgents`.
 
-## Phase 6: Menu bar, alerts, onboarding, polish
+## Phase 6: Menu bar, alerts, onboarding, polish (done)
+
+Shipped: the menu bar item, the low-space alert (alerts once, re-arms 2 GB above the threshold), the optional automatic clean (limited to `AutoClean.itemIDs`, Trash only, only while MacClean runs), a three-page welcome, VoiceOver labels on icon-only buttons, a String Catalog (`Resources/Localizable.xcstrings`, kept by `scripts/strings.py` without Xcode and compiled into the app by `build-app.sh`), and a light-mode pass over every screen (warning text now uses a darker orange in light mode). Checked by hand: the menu bar item and panel, the welcome, Settings, every screen in light mode, and a test German translation showing in the app. Not tried by hand: the notifications themselves (they need macOS's notification permission). Known limit for translators: plurals are still built in code ("file%@"), and some text comes from MacCleanCore as plain strings, so not every word is in the catalog yet.
+
 
 - **Menu bar:** a `MenuBarExtra` showing free space, a "Scan" button and a link to the main
   window.

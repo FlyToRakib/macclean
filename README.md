@@ -14,7 +14,7 @@ folders and running-app checks, plus a Trash-first cleanup you can undo.
 Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
 
 ```bash
-swift test                    # 116 tests: path guard, allowlist, cleaner, trash action, storage map, apps, large files, duplicates, Apple data, login items, history
+swift test                    # 121 tests: path guard, allowlist, cleaner, trash action, storage map, apps, large files, duplicates, Apple data, login items, alerts, history
 scripts/build-app.sh          # builds build/MacClean.app, ad-hoc signed, Hardened Runtime
 open build/MacClean.app
 .build/debug/macclean-report  # read-only text report, same layout as `mac-clean`
@@ -90,6 +90,28 @@ and says why, when an app:
 saved state, scripts, web data, preferences). MacClean skips Apple's, anything macOS knows an app
 for, helpers of installed apps, and anything from the same developer as an installed app (they
 share updaters). They are guesses, so nothing is ticked.
+
+## Menu bar, alerts and automatic clean
+
+- **Menu bar:** free space (as Finder counts it), a cache scan, and a way into the window. It
+  never cleans. With it on, closing the window keeps MacClean running there. Turn it off in
+  Settings → Startup and menu bar.
+- **Low-space alert** (off by default): checks free space every 5 minutes, never scans, and
+  sends one notification when space drops below 5–50 GB. It stays quiet until space recovers
+  2 GB past the threshold.
+- **Automatic clean** (off by default): weekly or monthly, only while MacClean is open. It
+  cleans a short list of caches that rebuild cheaply (old logs, npm, Yarn and Cargo download
+  caches, Xcode DerivedData, Simulator caches), always to the Trash, skips anything in use,
+  logs it in History and sends a notification. App caches and big downloads (Claude VM images,
+  Gradle, Maven, pnpm, Adobe) are never cleaned automatically.
+- **Welcome:** shown on first launch, and from Help → Welcome to MacClean.
+
+## Translations
+
+The app's text lives in a String Catalog, `Resources/Localizable.xcstrings`. After changing
+text in the app, update it with `scripts/strings.py extract` (no Xcode needed). Add a language
+in Xcode's catalog editor or by editing the JSON; `scripts/build-app.sh` builds every
+translated language into the app.
 
 ## Login items
 

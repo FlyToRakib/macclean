@@ -16,6 +16,9 @@ struct MacCleanApp: App {
         .defaultSize(width: 960, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .help) {
+                Button("Welcome to MacClean") { model.showWelcome = true }
+            }
             CommandMenu("Scan") {
                 Button("Scan Again") { model.scan() }
                     .keyboardShortcut("r")
@@ -30,6 +33,15 @@ struct MacCleanApp: App {
             SettingsView()
                 .environment(model)
         }
+
+        MenuBarExtra(isInserted: Binding(get: { model.showMenuBar }, set: { model.showMenuBar = $0 })) {
+            MenuBarView()
+                .environment(model)
+        } label: {
+            MenuBarLabel()
+                .environment(model)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -39,5 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// With the menu bar item on, closing the window keeps MacClean running there.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !(UserDefaults.standard.object(forKey: "showMenuBar") as? Bool ?? true)
+    }
 }

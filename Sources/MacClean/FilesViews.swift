@@ -220,7 +220,7 @@ struct DuplicatesView: View {
                 FileScanHeader(title: "Duplicates", subtitle: subtitle)
                 if model.fullDiskAccess == .missing { AccessBanner() }
                 if let run = result { TrashResult(run: run) }
-                ForEach(refusals, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+                ForEach(refusals, id: \.self) { Text($0).font(.caption).foregroundStyle(Color.warningText) }
                 if model.fileScan == nil && !model.fileScanning {
                     FileScanIntro()
                     Text("Copies are matched by their full contents (SHA-256), not by name. You can never tick every copy of a file: one always stays.")

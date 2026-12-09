@@ -36,6 +36,9 @@ struct ContentView: View {
             .background(Color(nsColor: .windowBackgroundColor))
             .navigationTitle((section ?? .cleanUp).title)
         }
+        .sheet(isPresented: Binding(get: { model.showWelcome }, set: { model.showWelcome = $0 })) {
+            WelcomeView().environment(model)
+        }
         .task {
             // Scanning only reads, so start right away.
             if model.scans.isEmpty && !model.isBusy { model.scan() }
@@ -310,7 +313,7 @@ struct ResultBanner: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing) {
-                    Button { model.lastRun = nil } label: { Image(systemName: "xmark") }
+                    Button { model.lastRun = nil } label: { Image(systemName: "xmark").accessibilityLabel("Dismiss") }
                         .buttonStyle(.borderless)
                         .help("Dismiss")
                     Spacer()

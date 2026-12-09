@@ -43,6 +43,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MacClean"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+# Translations from the String Catalog (Resources/Localizable.xcstrings), no Xcode needed.
+python3 scripts/strings.py compile "$APP/Contents/Resources"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 

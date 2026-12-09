@@ -81,7 +81,7 @@ struct SafeItemRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if scan.inUse {
                     Text("Quit \(scan.item.owner?.displayName ?? "its app") to clean this.")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(Color.warningText)
                 }
                 Text(Format.tilde(scan.path)).font(.caption).foregroundStyle(.tertiary)
                     .lineLimit(1).truncationMode(.middle)

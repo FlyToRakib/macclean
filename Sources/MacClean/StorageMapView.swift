@@ -223,7 +223,7 @@ struct Breadcrumb: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Button { go(max(0, trail.count - 1)) } label: { Image(systemName: "chevron.left") }
+            Button { go(max(0, trail.count - 1)) } label: { Image(systemName: "chevron.left").accessibilityLabel("Back") }
                 .buttonStyle(.borderless)
                 .disabled(trail.isEmpty)
                 .help("Back")

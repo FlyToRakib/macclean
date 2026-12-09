@@ -95,10 +95,10 @@ struct AppleDataCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if blocked {
                     Text("macOS hides this folder until MacClean has Full Disk Access.")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(Color.warningText)
                 } else if !measurement.complete {
                     Text("Some of it couldn't be read, so it may be bigger. Full Disk Access lets MacClean measure all of it.")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(Color.warningText)
                 }
                 if expanded {
                     VStack(alignment: .leading, spacing: 4) {

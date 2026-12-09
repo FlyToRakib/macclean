@@ -19,7 +19,7 @@ struct HistoryView: View {
                         HStack {
                             Text(msg)
                             Spacer()
-                            Button { model.restoreMessage = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+                            Button { model.restoreMessage = nil } label: { Image(systemName: "xmark").accessibilityLabel("Dismiss") }.buttonStyle(.borderless)
                         }
                     }
                 }
@@ -90,7 +90,7 @@ struct RunCard: View {
                                 Text(item.label)
                                 Text(Format.tilde(item.path)).font(.caption).foregroundStyle(.tertiary)
                                 if let s = item.skipped {
-                                    Text("Skipped: \(s)").font(.caption).foregroundStyle(.orange)
+                                    Text("Skipped: \(s)").font(.caption).foregroundStyle(Color.warningText)
                                 }
                                 if !item.failures.isEmpty {
                                     Text("\(item.failures.count) file\(item.failures.count == 1 ? "" : "s") left in place (in use or blocked by macOS)")
