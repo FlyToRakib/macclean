@@ -9,6 +9,24 @@ Finder; it never deletes those.
 It is a port of the `mac-clean` shell script, with the same allowlist, path guard, protected
 folders and running-app checks, plus a Trash-first cleanup you can undo.
 
+## Install
+
+1. Download `MacClean-<version>.dmg` from
+   [Releases](https://github.com/FlyToRakib/macclean/releases/latest).
+2. Open the DMG and drag **MacClean** onto **Applications**.
+3. Open MacClean from Applications. This build isn't notarized by Apple yet, so macOS stops it
+   the first time:
+   - **macOS 15 or later:** click **Done** in the warning, open **System Settings → Privacy &
+     Security**, scroll down to "MacClean was blocked…", click **Open Anyway**, and confirm.
+   - **macOS 14:** right-click MacClean in Applications, choose **Open**, then **Open** again.
+
+   You only do this once. Later versions will be notarized and open normally.
+4. Optional: give it **Full Disk Access** (the welcome screen shows how) so it can measure
+   everything.
+
+To check the download, compare `shasum -a 256 MacClean-<version>.dmg` with the `.sha256` file
+on the release page. Needs macOS 14 or later, on Apple silicon or Intel.
+
 ## Build and test
 
 Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
