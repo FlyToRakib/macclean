@@ -29,6 +29,7 @@ struct ContentView: View {
                 case .applications: AppsView()
                 case .largeFiles: LargeFilesView()
                 case .duplicates: DuplicatesView()
+                case .loginItems: LoginItemsView()
                 case .history: HistoryView()
                 }
             }
@@ -78,7 +79,7 @@ struct ContentView: View {
 /// The sidebar's sections. Later phases add cases (Storage Map, Applications...) and list them
 /// in `available(in:)` once they ship, so the sidebar never shows an empty screen.
 enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
-    case storageMap, appleData, cleanUp, applications, largeFiles, duplicates, history
+    case storageMap, appleData, cleanUp, applications, largeFiles, duplicates, loginItems, history
 
     enum Group { case storage, clean, activity }
 
@@ -92,6 +93,7 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
         case .applications: return "Applications"
         case .largeFiles: return "Large Files"
         case .duplicates: return "Duplicates"
+        case .loginItems: return "Login Items"
         case .history: return "History"
         }
     }
@@ -104,6 +106,7 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
         case .applications: return "square.grid.2x2"
         case .largeFiles: return "doc.richtext"
         case .duplicates: return "doc.on.doc"
+        case .loginItems: return "power"
         case .history: return "clock.arrow.circlepath"
         }
     }
@@ -111,7 +114,7 @@ enum SidebarSection: String, Hashable, Identifiable, CaseIterable {
     var group: Group {
         switch self {
         case .storageMap, .appleData: return .storage
-        case .cleanUp, .applications, .largeFiles, .duplicates: return .clean
+        case .cleanUp, .applications, .largeFiles, .duplicates, .loginItems: return .clean
         case .history: return .activity
         }
     }

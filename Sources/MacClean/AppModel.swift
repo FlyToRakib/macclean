@@ -43,6 +43,10 @@ final class AppModel {
     var duplicateHashed: Int64 = 0
     private var fileTask: Task<Void, Never>?
 
+    // Login items
+    private(set) var loginJobs: [LaunchJob] = []
+    var loginLoading = false
+
     // Apple data guides (measured only, never deleted)
     private(set) var appleGuides: [AppleDataGuide] = []
     private(set) var appleMeasurements: [AppleDataGuide.Kind: AppleDataMeasurement] = [:]
@@ -257,6 +261,39 @@ final class AppModel {
         let moved = Set(run.items.flatMap(\.entries).map(\.original))
         if !moved.isEmpty { forgetFiles(moved) }
         return run
+    }
+
+    // MARK: - Login items
+
+    /// Lists launch agents and daemons. Read-only.
+    func scanLoginItems() {
+        guard !loginLoading else { return }
+        loginLoading = true
+        let home = self.home
+        let known = apps
+        Task {
+            loginJobs = await Task.detached(priority: .userInitiated) {
+                let installed = known.isEmpty ? await AppInventory.scan(roots: AppInventory.defaultRoots(home: home)) : known
+                return LoginItems.scan(folders: LoginItems.folders(home: home), apps: installed,
+                                       loaded: LoginItems.loadedLabels())
+            }.value
+            loginLoading = false
+        }
+    }
+
+    /// Stops your own launch agents and moves their plists to the Trash, logged in History.
+    func turnOff(_ jobs: [LaunchJob]) async -> CleanRun {
+        let action = TrashAction(pathGuard: pathGuard)
+        let run = await Task.detached(priority: .userInitiated) { LoginItems.turnOff(jobs, action: action) }.value
+        try? historyStore.save(run)
+        history = historyStore.load()
+        loginLoading = false
+        scanLoginItems()
+        return run
+    }
+
+    func openLoginItemsSettings() {
+        if let url = URL(string: LoginItems.loginItemsSettings) { NSWorkspace.shared.open(url) }
     }
 
     // MARK: - Apple data (read-only)

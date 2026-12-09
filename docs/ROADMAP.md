@@ -176,7 +176,10 @@ Cards with a size and a button that opens the right Apple screen or app:
 
 Tests: detection and sizes on fixtures. The deep links are checked by hand.
 
-## Phase 5: Login items and background apps
+## Phase 5: Login items and background apps (done)
+
+Shipped as planned. Loaded state comes from `launchctl list` (your session only), which also gives the last exit status, so agents that fail to start are flagged, as are agents whose program no longer exists. Turning off checks the plist is a regular file directly in `~/Library/LaunchAgents` and unchanged, and leaves it in place if `bootout` fails. Vendor-wide agents (Google, Adobe updaters) aren't tied to an app unless their label or program matches it. The "Open MacClean at login" switch hasn't been tried by hand yet.
+
 
 Honest limit: macOS has no public API to list or turn off *other* apps' login items, and only
 root can dump that list. So:

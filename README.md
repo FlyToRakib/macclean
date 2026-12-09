@@ -14,7 +14,7 @@ folders and running-app checks, plus a Trash-first cleanup you can undo.
 Xcode is not required. The Command Line Tools are enough (SwiftPM and swift-testing).
 
 ```bash
-swift test                    # 110 tests: path guard, allowlist, cleaner, trash action, storage map, apps, large files, duplicates, Apple data, history
+swift test                    # 116 tests: path guard, allowlist, cleaner, trash action, storage map, apps, large files, duplicates, Apple data, login items, history
 scripts/build-app.sh          # builds build/MacClean.app, ad-hoc signed, Hardened Runtime
 open build/MacClean.app
 .build/debug/macclean-report  # read-only text report, same layout as `mac-clean`
@@ -22,6 +22,7 @@ open build/MacClean.app
 .build/debug/macclean-report --apps     # read-only: apps, their data, why any can't be removed, leftovers
 .build/debug/macclean-report --files    # read-only: large files and duplicate groups in your home folder
 .build/debug/macclean-report --apple    # read-only: Apple's own data (Photos, Messages, backups...) and its size
+.build/debug/macclean-report --login    # read-only: launch agents and daemons, and which are running or broken
 swift scripts/make-icon.swift # regenerates Resources/AppIcon.icns
 ```
 
@@ -89,6 +90,24 @@ and says why, when an app:
 saved state, scripts, web data, preferences). MacClean skips Apple's, anything macOS knows an app
 for, helpers of installed apps, and anything from the same developer as an installed app (they
 share updaters). They are guesses, so nothing is ticked.
+
+## Login items
+
+Sidebar → Login Items lists the launch agents and daemons in `~/Library/LaunchAgents`,
+`/Library/LaunchAgents` and `/Library/LaunchDaemons`, with the app each belongs to (when MacClean
+can tell), whether it starts at login, keeps running or runs on a schedule, whether it is running
+now, and whether it fails to start or points at a program that no longer exists.
+
+- **Yours** (`~/Library/LaunchAgents`): tick and turn off. MacClean stops the job
+  (`launchctl bootout gui/<uid>`), then moves its plist to the Trash, logged in History. Put Back
+  restores the plist and the job starts again at your next login. A job macOS won't stop is left
+  alone. Only regular `.plist` files directly in that folder, unchanged since the scan, qualify.
+- **For all users** (`/Library`): shown with a lock. Changing them needs an administrator, so
+  MacClean only offers a button to System Settings → General → Login Items & Extensions.
+- Apps added under "Open at Login" and newer background items (`SMAppService`) aren't listed:
+  macOS has no public API for other apps to read them.
+
+Settings → Startup → "Open MacClean at login" (`SMAppService.mainApp`) is off by default.
 
 ## Apple data
 

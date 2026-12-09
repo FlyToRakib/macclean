@@ -10,6 +10,27 @@ func f(_ b: Int64) -> String { let t = Format.scriptStyle(b); return String(repe
 
 let sem = DispatchSemaphore(value: 0)
 
+// `macclean-report --login`: launch agents and daemons. Read-only.
+if CommandLine.arguments.contains("--login") {
+    Task {
+        let home = guardrail.home
+        let apps = await AppInventory.scan(roots: AppInventory.defaultRoots(home: home))
+        let jobs = LoginItems.scan(folders: LoginItems.folders(home: home), apps: apps, loaded: LoginItems.loadedLabels())
+        for j in jobs {
+            var tags: [String] = [j.scope.rawValue]
+            if j.programMissing { tags.append("program is gone") }
+            if j.loaded == true { tags.append(j.lastExitStatus == nil ? "running" : "exit \(j.lastExitStatus!)") }
+            if j.runAtLoad { tags.append("at login") }
+            if j.keepAlive { tags.append("always") }
+            if j.scheduled { tags.append("scheduled") }
+            print("  \(j.displayName)  [\(tags.joined(separator: ", "))]  \(Format.tilde(j.plistPath))")
+        }
+        sem.signal()
+    }
+    sem.wait()
+    exit(0)
+}
+
 // `macclean-report --apple`: Apple's own data and how to reduce it. Read-only.
 if CommandLine.arguments.contains("--apple") {
     Task {

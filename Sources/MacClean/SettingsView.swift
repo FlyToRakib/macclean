@@ -1,9 +1,12 @@
 import MacCleanCore
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmPermanent = false
+    @State private var openAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
 
     var body: some View {
         @Bindable var model = model
@@ -21,6 +24,28 @@ struct SettingsView: View {
                     }
                 }
             } header: { Text("Cleaning") }
+
+            Section {
+                Toggle("Open MacClean at login", isOn: Binding(
+                    get: { openAtLogin },
+                    set: { on in
+                        do {
+                            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                            loginError = nil
+                        } catch {
+                            loginError = error.localizedDescription
+                        }
+                        openAtLogin = SMAppService.mainApp.status == .enabled
+                    }))
+                if SMAppService.mainApp.status == .requiresApproval {
+                    Text("Allow MacClean in System Settings → General → Login Items & Extensions.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                if let loginError { Text(loginError).font(.caption).foregroundStyle(.orange) }
+            } header: { Text("Startup") } footer: {
+                Text("Off by default. MacClean doesn't scan or clean anything on its own.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
 
             Section {
                 ForEach(model.defaultPersonal, id: \.self) { p in
@@ -70,7 +95,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 680)
+        .frame(width: 520, height: 760)
         .alert("Delete permanently?", isPresented: $confirmPermanent) {
             Button("Cancel", role: .cancel) {}
             Button("Turn On", role: .destructive) { model.permanentDelete = true }
